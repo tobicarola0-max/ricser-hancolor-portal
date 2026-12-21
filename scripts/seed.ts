@@ -95,7 +95,7 @@ export async function sembrar(s: SupabaseClient, o: { clave?: string; soloClaves
 const ROL: Record<string, string> = { admin_general: 'Administrador General', coordinacion: 'Coordinación', tecnico: 'Técnico', fabrica: 'Fábrica (HanColor)', cliente: 'Cliente' };
 export const tabla = (c: Resultado['credenciales'], conClave = true) => {
   const filas = [['Perfil', 'Nombre', 'Mail', 'Clave'], ...c.map(x => [ROL[x.rol], x.nombre, x.correo, x.clave])].map(f => (conClave ? f : f.slice(0, 3))), anchos = filas[0].map((_, i) => Math.max(...filas.map(f => f[i].length)));
-  return filas.map((f, n) => f.map((x, i) => x.padEnd(anchos[i])).join('  ') + (n ? '' : `\n${anchos.map(a => '-'.repeat(a)).join('  ')}`)).join('\n');
+  return filas.map((f, n) => f.map((x, i) => x.padEnd(anchos[i])).join('  ').trimEnd() + (n ? '' : `\n${anchos.map(a => '-'.repeat(a)).join('  ')}`)).join('\n');
 };
 /* Las cuentas del portal local, con una sola clave para todas */
 export const hojaLocal = (c: Resultado['credenciales'], url: string) => `Cuentas para probar el portal en esta computadora: ${url}\n\nClave, la misma para todas:  ${c[0]?.clave ?? ''}\n\n${tabla(c, false)}\n`;

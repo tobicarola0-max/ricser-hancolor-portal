@@ -89,9 +89,9 @@ const PARTES: [string, () => Promise<void>][] = [
   ok((await hasta(() => p.locator('.entrada-ingreso .error').innerText())).includes('no coinciden'), 'clave equivocada: lo dice sin dar pistas');
   ok(await p.locator('input[name="correo"]').inputValue() === e.correo('matias'), 'y no borra el mail');
   await p.goto(e.url + '/coordinacion/clientes');
-  await ingresar(p, 'matias');
+  await ingresar(p, 'matias', ` ${CLAVE}  `); // copiada de un archivo o de WhatsApp, con espacios en las puntas
   await p.waitForSelector('.salir');
-  ok(new URL(p.url()).pathname === '/coordinacion/clientes', 'después de ingresar vuelve a donde quería ir', p.url());
+  ok(new URL(p.url()).pathname === '/coordinacion/clientes', 'entra aunque la clave venga con espacios y vuelve a donde quería ir', p.url());
   const galletas = (await ctx.cookies()).filter(c => c.name.startsWith('sb-'));
   ok(galletas.length > 0 && galletas.every(c => c.httpOnly && c.sameSite === 'Lax'), 'la sesión va en cookies que la página no puede leer', galletas.map(c => [c.name, c.httpOnly]));
   ok(await p.evaluate(() => !document.cookie.includes('sb-') && !JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes('eyJ')), 'ningún token al alcance del navegador');

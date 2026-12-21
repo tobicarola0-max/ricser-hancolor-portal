@@ -10,10 +10,12 @@ import type { Sesion } from './permisos';
 export type Estado = { error?: string; ok?: string; correo?: string };
 const MINIMO = 10;
 const correoDe = (d: FormData) => String(d.get('correo') ?? '').trim().toLowerCase().slice(0, 200);
+/* Sin los espacios de las puntas: al copiarla de un archivo o de WhatsApp suelen venir pegados. Se hace igual al elegirla */
+const claveDe = (d: FormData, campo = 'clave') => String(d.get(campo) ?? '').trim();
 const origen = async () => origenDeCabeceras(await headers());
 
 export async function ingresar(_: Estado, d: FormData): Promise<Estado> {
-  const correo = correoDe(d), clave = String(d.get('clave') ?? ''), volver = String(d.get('volver') ?? '');
+  const correo = correoDe(d), clave = claveDe(d), volver = String(d.get('volver') ?? '');
   if (!correo || !clave) return { error: 'Completá tu mail y tu clave.', correo };
   if (faltantes().length) return { error: 'El portal todavía no está conectado a la base de datos.', correo };
   const ip = ipDe(await headers());
@@ -44,9 +46,9 @@ export async function pedirEnlace(_: Estado, d: FormData): Promise<Estado> {
 }
 
 export async function guardarClave(_: Estado, d: FormData): Promise<Estado> {
-  const clave = String(d.get('clave') ?? ''), token = String(d.get('token_hash') ?? ''), tipo = d.get('type') === 'invite' ? 'invite' : 'recovery';
+  const clave = claveDe(d), token = String(d.get('token_hash') ?? ''), tipo = d.get('type') === 'invite' ? 'invite' : 'recovery';
   if (clave.length < MINIMO) return { error: `La clave necesita al menos ${MINIMO} caracteres.` };
-  if (clave !== String(d.get('repetida') ?? '')) return { error: 'Las dos claves no son iguales.' };
+  if (clave !== claveDe(d, 'repetida')) return { error: 'Las dos claves no son iguales.' };
   const s = await clienteDeSesion();
   /* El enlace se usa recién acá, al guardar: abrirlo o que WhatsApp arme la vista previa no lo gasta */
   if (token) {
