@@ -1,35 +1,24 @@
 # Pruebas
 
-Recorren el sitio en Chrome real. Necesitan Node y Chrome instalados, y no envían ningún mail.
+Desde la carpeta del proyecto, con Chrome instalado:
 
-## Sitio en modo demostración
-
-Cubren escenas, header, carrusel, casos de Fábrica, vista del cliente, accesos, solicitudes, mails demo, link del mail y modo estático, en 1440×900, 1024×768 y 390×844.
-
-1. Levantá el sitio, desde la raíz del repo:
-
-```bash
-python -m http.server 4173
-```
-
-2. En otra terminal:
-
-```bash
-cd tests
-npm install
+```powershell
+npm run build
 npm test
 ```
 
-Variables opcionales:
+`npm run build` hace falta la primera vez y después de cada cambio en el portal.
 
-- `BASE`: otra dirección para probar. Por defecto, `http://localhost:4173/`.
-- `TEST_VIDEO`: ruta a un video MP4 o WebM. Sin ella no se comprueba que el video se reproduzca.
+- **`reglas.test.ts`**: la hora argentina esté donde esté la computadora, la traducción entre la base y el portal, qué acciones
+  puede pedir cada rol y el mail a HanColor (con Resend simulado).
+- **`base.test.ts`**: contra un Postgres real con las mismas migraciones que Supabase. RLS en todas las tablas, que nadie escriba
+  ni borre directo, lo que ve cada rol, el historial, los informes del Administrador General y que la carga inicial cree solo al equipo.
+- **`portal-e2e.ts`**: el portal compilado en Chrome, con un Supabase simulado (`tests/local/`). Entrada y roles, Coordinación,
+  taller, HanColor, técnico en el celular, clientes, Administrador General, Claude simulado, varias personas a la vez, la sesión
+  que se renueva sola y el portal recién cargado, sin clientes.
 
-## Solicitudes con la base de datos real
+Las pruebas usan clientes y casos de ejemplo, todos ficticios, que el portal real no carga. Nunca salen a internet: Claude y el
+mail se simulan y los enlaces de WhatsApp no se abren.
 
-Comprueba que una solicitud cargada en un dispositivo llega a otro, y que sin clave no se pueden leer ni cambiar. Usa claves temporales y borra todas las filas que crea. Necesita `DATABASE_URL`, con las tablas creadas (`node scripts/db-init.js`).
-
-```bash
-cd tests
-npm run test:real
-```
+Opciones de `portal-e2e.ts`: `SOLO` corre solo las partes cuyo nombre contiene ese texto (varios, separados por `|`, para repartirlas en dos procesos), `UNA` corta en la primera falla y
+`SHOTS` guarda capturas en esa carpeta.

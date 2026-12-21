@@ -1,5 +1,15 @@
 .claude/
 node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# Claves: nunca al repositorio
+.env*
+!.env.example
+credenciales-de-prueba.txt
+
+# Base de prueba de esta computadora
+.local/
 
 .vercel
-.env*

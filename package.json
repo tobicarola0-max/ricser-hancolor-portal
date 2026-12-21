@@ -1,7 +1,40 @@
 {
-  "name": "ricser-hancolor-portal",
+  "name": "ricser-portal-servicio",
+  "version": "1.0.0",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "tipos": "next typegen && tsc --noEmit",
+    "db:migrar": "node scripts/migrar.ts",
+    "db:seed": "node scripts/seed.ts",
+    "local": "node tests/local/iniciar.ts",
+    "test": "node --test tests/reglas.test.ts tests/base.test.ts && node tests/portal-e2e.ts"
+  },
   "dependencies": {
-    "@neondatabase/serverless": "^1.2.0"
+    "@anthropic-ai/sdk": "^1.22.0",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.1",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "read-excel-file": "^9.3.29",
+    "write-excel-file": "^4.1.18",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "pg": "^8.23.1",
+    "playwright-core": "^1.66.0",
+    "typescript": "^7.0.2"
   }
 }
