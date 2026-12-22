@@ -144,6 +144,24 @@ describe('Cada técnico ve solo sus visitas', () => {
   });
 });
 
+describe('El técnico y su banco del taller', () => {
+  test('ve los equipos del taller a su cargo, sin presupuesto ni precios, y no los de otro', async () => {
+    const r = await funcion(persona('leonardo'), 'portal_tecnico'), t = r.cases.find((c: any) => c.type === 'taller' && c.technician_id === id.leonardo);
+    assert.ok(t && typeof t.workshop.ubicacion === 'string' && t.workshop.repuestos.length > 0, 'su equipo, dónde está y los repuestos');
+    assert.doesNotMatch(JSON.stringify(r), /presupuestos|unitario|"precio"|"price"|"cost"|"lineas"|vigente/i);
+    const ajeno = await uno(`select number from cases where type = 'taller' and status <> 'cerrado' and technician_id = $1`, [id.marcos]);
+    assert.ok(!r.cases.some((c: any) => c.number === ajeno.number), 'el de otro técnico no le llega');
+  });
+  test('anota en su equipo, pero no en el de otro ni en los datos del taller', async () => {
+    const PERMISO = /42501.*no tiene permiso/;
+    const mio = await uno(`select number, version from cases where type = 'taller' and status <> 'cerrado' and technician_id = $1`, [id.leonardo]), ajeno = await uno(`select number from cases where type = 'taller' and status <> 'cerrado' and technician_id = $1`, [id.marcos]);
+    await aplicar('leonardo', { insertar: [{ tabla: 'case_observations', fila: { case_number: mio.number, body: 'Fuente revisada' } }] });
+    assert.equal((await uno('select author_name from case_observations where case_number = $1 and body = $2', [mio.number, 'Fuente revisada'])).author_name, 'Leonardo');
+    await rechaza(aplicar('leonardo', { insertar: [{ tabla: 'case_observations', fila: { case_number: ajeno.number, body: 'x' } }] }), PERMISO, 'equipo de otro técnico');
+    await rechaza(aplicar('leonardo', { actualizar: [{ tabla: 'cases', id: mio.number, version: mio.version, fila: { workshop: {} } }] }), PERMISO, 'datos del taller');
+  });
+});
+
 describe('El servidor tampoco puede pasarse: la base revisa rol y alcance', () => {
   const PERMISO = /42501.*no tiene permiso/;
   test('un cliente no toca casos de otra empresa ni cambia estados', async () => {

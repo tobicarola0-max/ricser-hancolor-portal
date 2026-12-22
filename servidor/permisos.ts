@@ -51,6 +51,8 @@ export const ACCIONES: Record<string, Accion> = {
   llegarASitio: { roles: ['tecnico'], actor: 1, contexto: elCaso },
   cargarInforme: { roles: ['tecnico'], actor: 2, contexto: elCaso },
   pedirPieza: { roles: ['tecnico'], actor: 2, contexto: elCaso },
+  notaTaller: { roles: ['tecnico'], actor: 2, contexto: elCaso },
+  asignarTaller: coord(2, casoTaller),
   cerrar: coord(2),
   guardarCostos: coord(3),
   registrarCobro: coord(2),
@@ -108,7 +110,7 @@ export function casoPropio(c: Fila | undefined, s: Sesion): boolean {
   if (!c) return false;
   if (s.rol === 'coordinacion') return true;
   if (s.rol === 'cliente') return c.clienteId === s.empresa && c.tipo !== 'insumos';
-  if (s.rol === 'tecnico') return c.tecnicoId === s.id && (c.tipo === 'visita' || c.tipo === 'remoto');
+  if (s.rol === 'tecnico') return c.tecnicoId === s.id && ['visita', 'remoto', 'taller'].includes(c.tipo);
   if (s.rol === 'fabrica') return !!c.fabrica;
   return false;
 }

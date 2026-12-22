@@ -85,7 +85,7 @@ const accion = nombre => async (...args) => {
 const ACCIONES = ['crearCaso', 'mensaje', 'adjuntar', 'compartir', 'derivar', 'responderFabrica', 'despachar', 'registrarLlegada', 'asignarVisita', 'agendarRemoto', 'avanzar', 'cambiarPrioridad', 'llegarASitio', 'cargarInforme', 'pedirPieza', 'cerrar', 'guardarCostos', 'registrarCobro', 'posponer',
   'registrarWhatsApp', 'avisoGrupo', 'enviarProgramado', 'recordarPorMail', 'leerAvisos', 'registrarConsulta', 'atenderConsulta', 'reintentarMail',
   'hacerPrincipal', 'facturarCaso', 'facturarEquipo', 'agregarRazon', 'clasificar', 'asignarCoordinador', 'actualizarEquipo', 'agregarCodigo', 'agregarContacto', 'crearCliente', 'agregarEquipo', 'importar', 'unificarPieza',
-  'iniciarTaller', 'repararTaller', 'retomarTaller', 'probarTaller', 'terminarTaller', 'cambiarPromesa', 'ubicarTaller', 'entregarTaller', 'sumarRepuesto', 'reservarRepuesto', 'reservarTodo', 'pedirRepuestoTaller', 'recibirRepuestoTaller', 'liberarRepuesto', 'responderPresupuesto', 'anotarReparacion',
+  'iniciarTaller', 'repararTaller', 'retomarTaller', 'probarTaller', 'terminarTaller', 'cambiarPromesa', 'ubicarTaller', 'asignarTaller', 'notaTaller', 'entregarTaller', 'sumarRepuesto', 'reservarRepuesto', 'reservarTodo', 'pedirRepuestoTaller', 'recibirRepuestoTaller', 'liberarRepuesto', 'responderPresupuesto', 'anotarReparacion',
   'agregarStock', 'ajustarStock', 'reponerStock', 'llegoReposicion'];
 const remotas = Object.fromEntries(ACCIONES.map(n => [n, accion(n)]));
 

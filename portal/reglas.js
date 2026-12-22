@@ -1333,6 +1333,30 @@ export function crearReglas(db, entorno = {}) {
     emitir();
     return {};
   }
+  /* Quién tiene el equipo en el banco. Mientras está en el taller se puede pasar a otro técnico: él lo ve en su portal */
+  const EN_BANCO = ['diagnostico', 'presupuesto', 'repuesto', 'reparacion', 'prueba'];
+  function asignarTaller(casoId, tecnicoId, actor) {
+    const c = caso(casoId), no = exigirTaller(c, EN_BANCO);
+    if (no) return error(no);
+    const t = usuario(tecnicoId);
+    if (!t || t.rol !== 'Técnico' || t.activo === false) return error('Elegí el técnico.');
+    if (t.id === c.tecnicoId) return {};
+    log(actor, 'Cambió el técnico del taller', `${nombreTecnico(c.tecnicoId) || 'Sin técnico'} → ${t.nombre}`, refC(c));
+    c.tecnicoId = t.id;
+    emitir();
+    return {};
+  }
+  /* El técnico anota lo que encontró o lo que hizo. Coordinación lo ve en el caso y lo usa para el diagnóstico o el presupuesto */
+  function notaTaller(casoId, texto, actor) {
+    const c = caso(casoId), no = exigirTaller(c, [...EN_BANCO, 'listo']), t = String(texto || '').trim();
+    if (no) return error(no);
+    if (!t) return error('Escribí qué encontraste o qué hiciste.');
+    c.observaciones.push(Object.freeze({ fecha: ahora(), quien: actor.nombre, texto: t }));
+    log(actor, 'Anotó en el taller', t, refC(c));
+    novedad(c, `${actor.nombre} anotó en el taller: ${t.length > 120 ? t.slice(0, 117) + '…' : t}`);
+    emitir();
+    return {};
+  }
   function ubicarTaller(casoId, ubicacion, actor) {
     const c = caso(casoId), u = String(ubicacion || '').trim();
     if (!c || c.tipo !== 'taller' || !abierto(c)) return error('Ese equipo no está en el taller.');
@@ -1531,7 +1555,7 @@ export function crearReglas(db, entorno = {}) {
     textoWhatsApp, registrarWhatsApp, textoGrupoFabrica, avisoGrupo, avisosGrupo, listoParaEnviar, enviarProgramado, recordarPorMail, recordatorios, posponer,
     crearCaso, mensaje, adjuntar, compartir, derivar, responderFabrica, despachar, registrarLlegada, asignarVisita, agendarRemoto, avanzar, cambiarPrioridad, llegarASitio, cargarInforme, pedirPieza, cerrar, guardarCostos, registrarCobro,
     hacerPrincipal, facturarCaso, facturarEquipo, agregarRazon, clasificar, asignarCoordinador, actualizarEquipo, agregarCodigo, agregarContacto, crearCliente, agregarEquipo, importar,
-    ACCESORIOS, UBICACIONES, RESULTADOS, enTaller, tallerDe, vencidoTaller, diasEnTaller, iniciarTaller, repararTaller, retomarTaller, probarTaller, terminarTaller, cambiarPromesa, ubicarTaller, entregarTaller,
+    ACCESORIOS, UBICACIONES, RESULTADOS, enTaller, tallerDe, vencidoTaller, diasEnTaller, iniciarTaller, repararTaller, retomarTaller, probarTaller, terminarTaller, cambiarPromesa, ubicarTaller, asignarTaller, notaTaller, EN_BANCO, entregarTaller,
     ESTADO_REP, stockDe, reservas, disponible, buscarStock, hayPara, stockBajo, agregarStock, ajustarStock, reponerStock, llegoReposicion, sumarRepuesto, reservarRepuesto, reservarTodo, pedirRepuestoTaller, recibirRepuestoTaller, liberarRepuesto,
     TIPOS_LINEA, VALOR_HORA, subtotal, totalPresupuesto, textoLinea, nombrePresupuesto, conCargoPendiente, empezarPresupuesto, editarPresupuesto, lineaPresupuesto, guardarBorrador, presupuestar, aprobadoAntes, responderPresupuesto, reparadores, repuestosDe, repuestosAbiertos, anotarReparacion,
     revisionDatos, unificarPieza, anonimizar, paraClaude,

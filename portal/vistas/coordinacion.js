@@ -311,7 +311,7 @@ import { Recorrido } from '../recorrido.js';
           ]) + (c.descripcion ? `<p class="descripcion">${esc(c.descripcion)}</p>` : '') +
             (c.items.length ? tabla(['Insumo', 'Cantidad', 'Unidad'], c.items.map(i => ({ celdas: [esc(i.descripcion), `<span class="mono">${i.cantidad}</span>`, esc(i.unidad)] })), { apilar: false }) : '') +
             (enlazados.length ? `<p class="ayuda">Casos relacionados: ${enlazados.map(linkCaso).join(' · ')}</p>` : ''))}
-          ${c.observaciones.length ? seccion('Observaciones de campo', `<ul class="lista">${c.observaciones.map(o => `<li><div><b>${esc(o.quien)} · ${fechaHora(o.fecha)}</b><small>${esc(o.texto)}</small></div></li>`).join('')}</ul>`) : ''}
+          ${c.observaciones.length ? seccion(c.tipo === 'taller' ? 'Notas del técnico' : 'Observaciones de campo', `<ul class="lista">${c.observaciones.map(o => `<li><div><b>${esc(o.quien)} · ${fechaHora(o.fecha)}</b><small>${esc(o.texto)}</small></div></li>`).join('')}</ul>`) : ''}
           ${seccion('Conversación', conversacion(c))}
           ${seccion('Archivos', UI.adjuntos(c.adjuntos, { extra: extraAdjunto(c) }) + `<form data-form="subirCoord" data-caso="${c.id}" class="subir">${UI.selector('sub_' + c.id)}<p class="error" data-error role="alert"></p><button class="btn btn-sm">Guardar en el caso</button></form>`)}
           ${seccion('Historial del caso', historialCaso(c), `<span class="solo">${icono('candado')}No se puede borrar</span>`)}

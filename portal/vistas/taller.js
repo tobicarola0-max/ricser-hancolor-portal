@@ -69,7 +69,9 @@ import { App, UI } from '../ui.js';
   App.acciones.verTaller = el => { ver = el.dataset.v; App.pintar(); };
 
   /* ---------- Próximo paso, dentro del caso ---------- */
-  const diagnostico = c => `<label class="campo"><span>Diagnóstico técnico</span><textarea name="diagnostico" rows="3" data-borrador="tal:${c.id}:diag" placeholder="Qué falla y qué hace falta">${esc(c.taller.diagnostico)}</textarea></label>`;
+  /* Si el técnico ya anotó algo en su portal, el diagnóstico arranca con eso */
+  const notaDelTecnico = c => { const n = S.nombreTecnico(c.tecnicoId), o = n ? c.observaciones.filter(x => x.quien === n) : []; return o.length ? o[o.length - 1].texto : ''; };
+  const diagnostico = c => `<label class="campo"><span>Diagnóstico técnico</span><textarea name="diagnostico" rows="3" data-borrador="tal:${c.id}:diag" placeholder="Qué falla y qué hace falta">${esc(c.taller.diagnostico || notaDelTecnico(c))}</textarea></label>`;
   const irA = (id, texto, principal) => `<button type="button" class="btn btn-block${principal ? ' btn-p' : ''}" data-accion="irA" data-id="${id}">${texto}</button>`;
   /* Lo que falta para terminar, con un toque se va a cada bloque */
   const chequeo = c => {
@@ -146,6 +148,7 @@ import { App, UI } from '../ui.js';
       ${ERROR}<button class="btn btn-p">Guardar la fecha</button></form>` });
   };
   App.formularios.tallerFecha = f => { const d = UI.datos(f); return UI.resolver(f, S.cambiarPromesa(f.dataset.caso, d.fecha, d.motivo, yo()), { cerrar: true, toast: 'Fecha guardada: avisale al cliente' }); };
+  App.formularios.tallerTecnico = f => UI.resolver(f, S.asignarTaller(f.dataset.caso, UI.datos(f).tecnico, yo()), { toast: 'Técnico asignado: ya lo ve en su portal' });
   App.formularios.tallerUbicar = f => UI.resolver(f, S.ubicarTaller(f.dataset.caso, UI.datos(f).ubicacion, yo()), { toast: 'Ubicación actualizada' });
 
   App.acciones.tallerEntregar = el => {
@@ -172,6 +175,7 @@ import { App, UI } from '../ui.js';
     const t = c.taller, activo = S.abierto(c);
     return App.seccionHTML('Ingreso al taller', kv([
       ['Ingresó', `${fechaHora(t.ingreso)}<small>lo trajo ${esc(t.trajo)} · recibió ${esc(t.recibio)}</small>`],
+      ['Técnico a cargo', c.tecnicoId ? esc(S.nombreTecnico(c.tecnicoId)) : 'Sin asignar'],
       ['Qué dejó', t.accesorios.concat(t.otros || []).map(esc).join(', ') || 'Solo el equipo'],
       ['Estado al ingresar', esc(t.estadoFisico) || 'Sin observaciones'],
       ['Entrega prometida', t.prometido ? `${U.dia(t.prometido)}${S.vencidoTaller(c) ? ' ' + chip('Pasada', 'peligro') : ''}${t.prometidoInicial !== t.prometido ? `<small>primero se prometió para el ${U.dia(t.prometidoInicial)}</small>` : ''}` : 'Sin fecha'],
@@ -180,7 +184,7 @@ import { App, UI } from '../ui.js';
       t.trabajo && ['Trabajo realizado', esc(t.trabajo)],
       t.reparaciones.length && ['Reparó', esc(S.reparadores(c).join(' y '))],
       t.retiro && ['Retiró', `${esc(t.retiro.quien)} · ${fechaHora(t.retiro.fecha)}<small>${esc(S.RESULTADOS[t.retiro.resultado])}${t.retiro.nota ? ' · ' + esc(t.retiro.nota) : ''}</small>`],
-    ].filter(Boolean)) + (activo ? `<div class="taller-acc"><form data-form="tallerUbicar" data-caso="${c.id}" class="en-fila"><label class="campo"><span>Dónde está</span><input name="ubicacion" list="ubic-ficha" value="${esc(t.ubicacion)}"></label><button class="btn">Mover</button>${ERROR}</form>${ubicaciones('ubic-ficha')}${c.estado !== 'listo' ? `<button type="button" class="btn" data-accion="tallerFecha" data-caso="${c.id}">${t.prometido ? 'Cambiar la fecha' : 'Prometer una fecha'}</button>` : ''}</div>` : ''),
+    ].filter(Boolean)) + (activo ? `<div class="taller-acc"><form data-form="tallerUbicar" data-caso="${c.id}" class="en-fila"><label class="campo"><span>Dónde está</span><input name="ubicacion" list="ubic-ficha" value="${esc(t.ubicacion)}"></label><button class="btn">Mover</button>${ERROR}</form>${ubicaciones('ubic-ficha')}${S.EN_BANCO.includes(c.estado) ? `<form data-form="tallerTecnico" data-caso="${c.id}" class="en-fila"><label class="campo"><span>Técnico a cargo</span><select name="tecnico">${UI.select(S.tecnicos().sort((a, b) => Number(b.coordinadorId === c.coordinadorId) - Number(a.coordinadorId === c.coordinadorId) || a.nombre.localeCompare(b.nombre)).map(x => [x.id, x.nombre]), c.tecnicoId)}</select></label><button class="btn">Asignar</button>${ERROR}</form>` : ''}${c.estado !== 'listo' ? `<button type="button" class="btn" data-accion="tallerFecha" data-caso="${c.id}">${t.prometido ? 'Cambiar la fecha' : 'Prometer una fecha'}</button>` : ''}</div>` : ''),
     `<span class="acciones"><button type="button" class="btn btn-sm" data-accion="comprobante" data-caso="${c.id}" data-de="ingreso">${icono('archivo')}Imprimir ingreso</button>${t.retiro ? `<button type="button" class="btn btn-sm" data-accion="comprobante" data-caso="${c.id}" data-de="entrega">${icono('archivo')}Imprimir entrega</button>` : ''}</span>`);
   };
 

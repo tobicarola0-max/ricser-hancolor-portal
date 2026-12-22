@@ -494,6 +494,38 @@ const PARTES: [string, () => Promise<void>][] = [
   await ctx.close();
 }],
 
+['Taller: el técnico ve el equipo a su cargo', async () => {
+  const c = await fila(`select c.number, e.model from cases c join equipments e on e.id = c.equipment_id join profiles p on p.id = c.technician_id
+    where c.type = 'taller' and c.status in ('diagnostico', 'presupuesto', 'repuesto', 'reparacion', 'prueba') and p.full_name = 'Marcos' order by c.number limit 1`);
+  /* Coordinación se lo pasa a Ian desde la ficha del ingreso */
+  const r = await entrar('rocio');
+  await ir(r.p, `/coordinacion/casos/${c.number}`);
+  await elegir(r.p, 'form[data-form="tallerTecnico"] select[name="tecnico"]', 'Ian'); await r.p.locator('form[data-form="tallerTecnico"] button').click();
+  ok(await hasta(async () => (await fila('select p.full_name from cases c join profiles p on p.id = c.technician_id where c.number = $1', [c.number])).full_name === 'Ian'), 'Coordinación cambia el técnico a cargo');
+  ok(await hasta(() => fila(`select 1 from audit_logs where action = 'Cambió el técnico del taller' and detail like 'Marcos → Ian%'`)), 'y queda en el historial');
+  await foto(r.p, '57-taller-tecnico-a-cargo', true);
+  /* Ian lo ve en el celular y anota lo que encontró */
+  const t = await entrar('ian', '/', 390, 844), lista = await texto(t.p);
+  ok(lista.includes('Equipos en el taller a tu cargo') && lista.includes(c.model), 'le aparece en su portal', lista.slice(0, 300));
+  await t.p.locator(`a[href="/tecnicos/taller/${c.number}"]`).click(); await t.p.waitForSelector('form[data-form="notaTaller"]');
+  const vista = await texto(t.p);
+  await foto(t.p, '58-tecnico-taller', true);
+  ok(/dónde está/i.test(vista) && /qué dejó/i.test(vista) && /sin cargo/i.test(vista) && !/USD|U\$S|\$\s?\d/.test(vista), 've el equipo, dónde está y qué dejó el cliente, sin precios');
+  await t.p.fill('form[data-form="notaTaller"] textarea', 'Rodamiento cambiado. Falta el sensor de encoder.'); await t.p.locator('form[data-form="notaTaller"] button').click();
+  ok(await hasta(() => fila(`select 1 from case_observations where case_number = $1 and author_name = 'Ian' and body like 'Rodamiento cambiado%'`, [c.number])), 'su nota queda firmada en el caso');
+  ok(await hasta(() => fila(`select 1 from notifications where case_number = $1 and body like '%Ian anotó en el taller%'`, [c.number])), 'y a Coordinación le llega el aviso');
+  /* Coordinación ve la nota en el caso */
+  await r.p.reload(); await r.p.waitForSelector('.salir');
+  ok(await hasta(async () => { const x = await texto(r.p); return x.includes('Notas del técnico') && x.includes('Rodamiento cambiado'); }), 'Coordinación ve la nota en el caso');
+  /* Otro técnico no lo abre ni anota en él */
+  const l = await entrar('leonardo');
+  await l.p.goto(`${e.url}/tecnicos/taller/${c.number}`); await l.p.waitForSelector('.salir');
+  ok((await texto(l.p)).includes('no está a tu cargo'), 'otro técnico no lo puede abrir');
+  ok((await pedir(l.p, '/api/accion', { accion: 'notaTaller', args: [c.number, 'x', null] })).estado === 404, 'ni anotar por la API');
+  ok(![r, t, l].some(v => v.errores.length), 'sin errores', [r, t, l].flatMap(v => v.errores));
+  await r.ctx.close(); await t.ctx.close(); await l.ctx.close();
+}],
+
 ['Importar el Excel de Nexa', async () => {
   const { p, ctx, errores } = await entrar('matias');
   const archivo = join(tmpdir(), `nexa-${Date.now()}.xlsx`), T = (v: string) => ({ value: v, type: String }), N = (v: number) => ({ value: v, type: Number }), F = (v: string) => ({ value: new Date(`${v}T00:00:00Z`), type: Date, format: 'dd/mm/yyyy' });
@@ -644,6 +676,7 @@ const PARTES: [string, () => Promise<void>][] = [
     matias: ['', '/casos', `/casos/${c.number}`, `/casos/${ta.number}`, `/casos/${ga.number}`, '/clientes', `/clientes/${g.id}`, `/equipos/${eq.id}`, '/envios', '/taller', '/taller/repuestos', '/consultas', '/comunicaciones', '/informes', '/datos', '/historial'].map(x => `/coordinacion${x}`),
     paula: ['', '/pedidos', `/pedidos/${c.number}`, '/equipos', `/equipos/${eq.id}`, '/facturacion', '/nuevo/repuesto', '/nuevo/remoto', '/nuevo/visita'].map(x => `/clientes${x}`),
     cristian: ['/tecnicos', `/tecnicos/visita/${(await fila(`select c.number from cases c join profiles p on p.id = c.technician_id where p.full_name = 'Cristian' order by c.number desc limit 1`)).number}`],
+    leonardo: ['/tecnicos', `/tecnicos/taller/${(await fila(`select c.number from cases c join profiles p on p.id = c.technician_id where p.full_name = 'Leonardo' and c.type = 'taller' order by c.number desc limit 1`)).number}`],
     hancolor: ['/fabrica', `/fabrica/caso/${ga.number}`, '/fabrica/avisos'],
     alan: ['', '/tecnicos', '/coordinadores', '/coordinacion', '/supervision', `/casos/${c.number}`, '/usuarios', '/historial'].map(x => `/admin${x}`),
   };
