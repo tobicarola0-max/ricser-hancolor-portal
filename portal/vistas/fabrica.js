@@ -42,7 +42,7 @@ import { Recorrido } from '../recorrido.js';
     const activo = grupo || (todos.some(GRUPOS[0][2]) ? 'responder' : todos.some(GRUPOS[1][2]) ? 'despachar' : todos.some(GRUPOS[2][2]) ? 'camino' : 'responder');
     const l = t ? todos.filter(v => [v.numero, v.modelo, v.serie, v.lote, v.pieza, v.envio && v.envio.guia].some(x => x && U.clave(x).includes(t))) : todos.filter(GRUPOS.find(g => g[0] === activo)[2]);
     return `<div class="centro fab">
-      <header class="pagina-h"><div><h1>Casos de garantía</h1><p>Reclamos que Ricser le envió a HanColor. Empezá por el que espera hace más. Las horas son de Argentina.</p></div>
+      <header class="pagina-h"><div><h1>Casos de garantía</h1><p>Reclamos que Ricser le envió a HanColor. Empezá por el que espera hace más. Las horas son de Argentina.</p>${porDespachar() ? `<p><a class="btn btn-p" href="${BASE}/pedidos">Pedidos de repuestos por despachar <span class="mono">${porDespachar()}</span></a></p>` : `<p><a class="btn-link" href="${BASE}/pedidos">Pedidos de repuestos</a></p>`}</div>
         <label class="campo"><span>Buscar</span><input type="search" id="q-fab" value="${esc(q)}" data-entrada="qFab" placeholder="Caso, serie, lote o pieza"></label></header>
       <div class="fab-tabs" role="group" aria-label="Casos por etapa">${GRUPOS.map(([k, n, f, ayuda]) => { const cant = todos.filter(f).length; return `<button type="button" class="fab-tab${k === 'responder' && cant ? ' urgente' : ''}" data-accion="grupoFabrica" data-v="${k}" aria-pressed="${!t && activo === k}"><b class="mono">${cant}</b><span>${n}</span><small>${ayuda}</small></button>`; }).join('')}</div>
       <div id="res-fab">${l.length ? `<ul class="fab-lista">${ordenar(l, t ? '' : activo).map(tarjeta).join('')}</ul>` : vacio(t ? 'No hay casos con esa búsqueda.' : 'No hay casos en esta lista.')}</div>
@@ -119,7 +119,24 @@ import { Recorrido } from '../recorrido.js';
   App.formularios.despachoFab = f => { const id = f.dataset.caso; return UI.resolver(f, S.despachar(id, UI.datos(f), yo()), { limpiar: 'fab:' + id, toast: 'Despacho informado a Ricser' }); };
   App.formularios.mensajeFab = f => { const id = f.dataset.caso; return UI.resolver(f, S.mensaje(id, 'fabrica', UI.datos(f).texto, yo()), { limpiar: `fab:${id}:m`, toast: 'Mensaje enviado' }); };
 
+  /* ---------- Pedidos de repuestos: lo que Ricser le compra a HanColor (pieza, modelos y cantidad; nada del cliente ni precios) ---------- */
+  const pedidosFab = () => S.db.pedidos || [];
+  const porDespachar = () => pedidosFab().filter(p => p.estado === 'pedido').length;
+  const ESTADO_PEDIDO = { pedido: ['Por despachar', 'aviso'], despachado: ['En camino', 'info'], recibido: ['Recibido por Ricser', 'ok'] };
+  const ORDEN_PEDIDO = { pedido: 0, despachado: 1, recibido: 2 };
+  function pedidos() {
+    const l = pedidosFab().slice().sort((a, b) => ORDEN_PEDIDO[a.estado] - ORDEN_PEDIDO[b.estado] || b.pedido.localeCompare(a.pedido)), hoy = U.iso(new Date()).slice(0, 10);
+    return `<div class="centro fab"><a class="volver" href="${BASE}">${icono('volver')}Casos de garantía</a>
+      <header class="pagina-h"><div><h1>Pedidos de repuestos</h1><p>Repuestos que Ricser le compra a HanColor. Cargá la guía cuando los despachás.</p></div></header>
+      ${l.length ? `<ul class="lista pedidos-fab">${l.map(p => `<li><div class="apilado"><p class="pedido-t"><b>${esc(p.pieza)} × ${p.cantidad}</b>${chip(...ESTADO_PEDIDO[p.estado])}</p><small>${p.modelos.length ? p.modelos.map(esc).join(', ') : 'Todos los modelos'} · pedido ${U.hace(p.pedido)}</small>
+        ${p.guia ? `<small>Guía <span class="mono">${esc(p.guia)}</span>${p.transportista ? ` · ${esc(p.transportista)}` : ''}${p.eta ? ` · llega aprox. ${U.dia(p.eta)}` : ''}</small>` : ''}
+        ${p.estado === 'pedido' ? `<form data-form="despachoPedido" data-id="${p.id}" class="en-fila"><label class="campo"><span>Guía</span><input name="guia" data-borrador="fp:${p.id}:g" autocomplete="off"></label><label class="campo"><span>Transportista</span><input name="transportista" data-borrador="fp:${p.id}:t"></label><label class="campo"><span>Llega aprox.</span><input type="date" name="eta" min="${hoy}"></label><button class="btn btn-p">Despachado</button><p class="error" data-error role="alert"></p></form>` : ''}</div></li>`).join('')}</ul>` : vacio('Ricser todavía no te pidió repuestos.')}
+      <p class="alerta t-info">${icono('candado')}<span>Acá solo ves la pieza, los modelos y la cantidad: ni el cliente ni los precios.</span></p></div>`;
+  }
+  App.formularios.despachoPedido = f => UI.resolver(f, S.despacharPedido(f.dataset.id, UI.datos(f), yo()), { limpiar: 'fp:' + f.dataset.id, toast: 'Despacho informado a Ricser' });
+
   App.vistas.fabrica = ruta => {
+    if (ruta.seccion === 'pedidos') return pedidos();
     if (ruta.seccion === 'avisos') return `<div class="centro">${App.mailsHTML(S.db.comunicaciones.filter(w => w.canal === 'mail' && w.para === 'fabrica'), 'Mails de Ricser', 'Lo que Ricser te mandó por mail: casos nuevos, recordatorios y novedades.')}</div>`;
     return ruta.seccion === 'caso' && ruta.id ? detalle(ruta.id) : lista();
   };

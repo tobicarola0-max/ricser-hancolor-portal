@@ -171,6 +171,10 @@ import { Recorrido } from './recorrido.js';
       const fn = e.target.dataset.cambio && App.cambios[e.target.dataset.cambio];
       if (fn) fn(e.target, e);
     });
+    /* Si este navegador no sabe mostrar lo elegido (un HEIC en Windows), queda el ícono. Si se puede subir o no, lo dice al guardar */
+    document.addEventListener('error', e => {
+      if (e.target.matches && e.target.matches('.pendientes img, .pendientes video')) e.target.outerHTML = `<span class="adj-doc">${icono(e.target.matches('video') ? 'video' : 'camara')}Sin vista previa</span>`;
+    }, true);
     document.addEventListener('toggle', e => {
       const d = e.target;
       if (d.open && d.closest('.mails')) { const a = S.db.comunicaciones.find(x => x.id === d.dataset.d); if (a && !a.leido) S.leerAvisos([a.id]); }

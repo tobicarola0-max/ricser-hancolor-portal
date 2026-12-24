@@ -83,7 +83,15 @@ export const UI = (() => {
 
   const LIMITE = { foto: 40, video: 50, pdf: 25 }; // las fotos se achican antes de subir; 50 MB es el máximo de Supabase en el plan gratuito
   const tipoDe = f => (f.type.startsWith('image/') ? 'foto' : f.type.startsWith('video/') ? 'video' : f.type === 'application/pdf' ? 'pdf' : '');
-  const listaArchivos = clave => (App.archivos[clave] || []).map((a, i) => `<li>${icono(a.tipo === 'video' ? 'video' : a.tipo === 'pdf' ? 'archivo' : 'camara')}<span>${esc(a.nombre)}</span><small>${U.tamano(a.tamano)}</small><button type="button" class="btn-link" data-accion="quitarArchivo" data-clave="${clave}" data-i="${i}">Quitar</button></li>`).join('');
+  /* Lo elegido se ve antes de subirlo. El marco punteado y el renglón de arriba lo distinguen de lo que ya quedó guardado */
+  const vistaPrevia = a => (a.tipo === 'pdf' ? `<span class="adj-doc">${icono('archivo')}PDF</span>`
+    : a.tipo === 'video' ? `<video src="${esc(a.url)}#t=0.1" muted playsinline preload="metadata"></video>` : `<img src="${esc(a.url)}" alt="" decoding="async">`);
+  const listaArchivos = clave => {
+    const lista = App.archivos[clave] || [];
+    return lista.length ? `<p class="ayuda">${U.plural(lista.length, 'archivo elegido', 'archivos elegidos')}, todavía sin subir.</p><ul class="adjuntos">${lista.map((a, i) => `<li><span class="adj-v">${vistaPrevia(a)}</span>
+        <span class="adj-n" title="${esc(a.nombre)}">${esc(a.nombre)}</span><small>${NOMBRE_TIPO[a.tipo]} · ${U.tamano(a.tamano)}</small>
+        <button type="button" class="btn-link" data-accion="quitarArchivo" data-clave="${clave}" data-i="${i}" aria-label="Quitar ${esc(a.nombre)}">Quitar</button></li>`).join('')}</ul>` : '';
+  };
   /* Selector de archivos todavía sin enviar. soloMedia: sin PDF */
   const selector = (clave, o = {}) => `<div class="selector">
       <div class="selector-b">
@@ -91,7 +99,7 @@ export const UI = (() => {
         ${o.soloFoto ? `<label class="btn">${icono('clip')}Elegir foto<input class="oculto" type="file" accept="image/*" data-archivos="${clave}" data-media="1" data-foto="1"></label>`
     : `<label class="btn">${icono('clip')}${o.soloMedia ? 'Elegir fotos o videos' : 'Fotos, videos o PDF'}<input class="oculto" type="file" accept="image/*,video/*${o.soloMedia ? '' : ',application/pdf'}" multiple data-archivos="${clave}" ${o.soloMedia ? 'data-media="1"' : ''}></label>`}
       </div>
-      <ul class="pendientes" id="arch-${clave}">${listaArchivos(clave)}</ul>
+      <div class="pendientes" id="arch-${clave}">${listaArchivos(clave)}</div>
       <p class="error" id="arch-e-${clave}" role="alert"></p>
     </div>`;
   const pintarArchivos = clave => { const el = document.getElementById('arch-' + clave); if (el) el.innerHTML = listaArchivos(clave); };
@@ -106,8 +114,9 @@ export const UI = (() => {
     });
     input.value = '';
     pintarArchivos(clave);
-    const e = document.getElementById('arch-e-' + clave);
+    const e = document.getElementById('arch-e-' + clave), aviso = input.form && $('[data-error]', input.form);
     if (e) e.textContent = fallas.join(' ');
+    if (aviso) aviso.textContent = ''; // el "falta la foto" ya no corresponde: al enviar se vuelve a revisar todo
   };
   App.acciones.quitarArchivo = el => { App.archivos[el.dataset.clave].splice(Number(el.dataset.i), 1); pintarArchivos(el.dataset.clave); };
 

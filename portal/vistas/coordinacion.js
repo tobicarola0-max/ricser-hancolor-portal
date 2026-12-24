@@ -77,7 +77,9 @@ import { Recorrido } from '../recorrido.js';
   App.acciones.cartera = el => { cartera = el.dataset.v; App.pintar(); };
 
   /* ---------- Casos: lista y tablero ---------- */
-  const filtros = { q: '', tipo: '', grupo: '', tecnico: '', prioridad: '', coord: '', clientes: '', cerrados: false, modo: 'lista' };
+  const filtros = { q: '', tipo: '', grupo: '', tecnico: '', prioridad: '', coord: '', clientes: '', cliente: '', enTaller: false, cerrados: false, modo: 'lista' };
+  /* Físicamente en el taller: desde que entró hasta que el cliente lo retira */
+  const EN_EL_TALLER = ['ingresado', 'diagnostico', 'presupuesto', 'repuesto', 'reparacion', 'prueba', 'listo'];
   const filtrar = () => {
     const q = U.clave(filtros.q);
     return S.db.casos.filter(c => {
@@ -88,6 +90,8 @@ import { Recorrido } from '../recorrido.js';
       if (filtros.prioridad && c.prioridad !== filtros.prioridad) return false;
       if (filtros.coord && c.coordinadorId !== filtros.coord) return false;
       if (filtros.clientes === 'prioridad' && !S.esPrioridad(c)) return false;
+      if (filtros.cliente && c.clienteId !== filtros.cliente) return false;
+      if (filtros.enTaller && !(c.tipo === 'taller' && EN_EL_TALLER.includes(c.estado))) return false;
       if (q) {
         const e = c.equipoId ? S.equipo(c.equipoId) : {};
         return [c.numero, S.cliente(c.clienteId).nombre, e.serie, e.modelo, c.envio && c.envio.pedido, c.envio && c.envio.guia, c.pieza].some(v => v && U.clave(v).includes(q));
@@ -115,7 +119,9 @@ import { Recorrido } from '../recorrido.js';
         ${sel('tecnico', 'Técnico', [['', 'Todos'], ['ninguno', 'Sin asignar'], ...S.tecnicos().map(t => [t.id, t.nombre])])}
         ${sel('prioridad', 'Urgencia', [['', 'Todas'], ...Object.entries(S.PRIORIDADES)])}
         ${sel('coord', 'Coordinador', [['', 'Todos'], ...S.coordinadores().map(u => [u.id, u.nombre])])}
-        ${sel('clientes', 'Clientes', [['', 'Todos'], ['prioridad', 'Solo prioridad']])}
+        ${sel('cliente', 'Cliente', [['', 'Todos'], ...S.db.clientes.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(x => [x.id, x.nombre])])}
+        ${sel('clientes', 'Clase', [['', 'Todos'], ['prioridad', 'Solo prioridad']])}
+        <label class="check"><input type="checkbox" data-cambio="filtroTaller"${filtros.enTaller ? ' checked' : ''}>Solo equipos en el taller</label>
         <label class="check"><input type="checkbox" data-cambio="filtroCerrados"${filtros.cerrados ? ' checked' : ''}>Incluir cerrados</label>
       </div><div id="res-casos">${resultados()}</div>`;
   }
@@ -123,6 +129,7 @@ import { Recorrido } from '../recorrido.js';
   App.entradas.filtroQ = el => { filtros.q = el.value; repintarResultados(); };
   App.cambios.filtroCaso = el => { filtros[el.dataset.k] = el.value; repintarResultados(); };
   App.cambios.filtroCerrados = el => { filtros.cerrados = el.checked; repintarResultados(); };
+  App.cambios.filtroTaller = el => { filtros.enTaller = el.checked; repintarResultados(); };
   App.acciones.modoCasos = el => { filtros.modo = el.dataset.v; App.pintar(); };
 
   /* ---------- WhatsApp al cliente: mensaje prearmado con el número de caso y el estado que ve el cliente ---------- */
@@ -197,11 +204,16 @@ import { Recorrido } from '../recorrido.js';
   const horarioCliente = c => (c.contactoHorario ? `${c.contactoHorario.franjas.map(f => S.FRANJAS[f]).join(' · ')}${c.contactoHorario.nota ? ` · ${esc(c.contactoHorario.nota)}` : ''}` : '');
   const accionesFabrica = c => `<div class="dos-botones"><button type="button" class="btn" data-accion="recordarMail" data-caso="${c.id}">Recordar por mail</button><button type="button" class="btn btn-wa" data-accion="grupoFab" data-caso="${c.id}">${icono('whatsapp')}Grupo HanColor</button></div>`;
 
+  /* Cambiar el técnico a cargo en cualquier momento del servicio: queda en el historial quién estaba y quién lo toma */
+  const reasignarHTML = c => (S.REASIGNABLE[c.tipo] && S.REASIGNABLE[c.tipo].includes(c.estado) && c.tipo !== 'taller' ? `<form data-form="reasignar" data-caso="${c.id}" class="en-fila"><label class="campo crece"><span>Técnico a cargo</span><select name="tecnico">${UI.select(S.tecnicos().map(t => [t.id, t.nombre]), c.tecnicoId)}</select></label><button class="btn">Reasignar</button><p class="error" data-error role="alert"></p></form>` : '');
+  App.formularios.reasignar = f => UI.resolver(f, S.reasignarTecnico(f.dataset.caso, UI.datos(f).tecnico, yo()), { toast: 'Técnico reasignado: ya lo ve en su portal' });
+  const cierreTecnico = c => { const o = c.observaciones[c.observaciones.length - 1]; return `<p class="alerta t-ok">${icono('ok')}<span><b>Cierre técnico${o ? ` de ${esc(o.quien)}` : ''}.</b> Revisá lo que cargó y las fotos; después escribí la devolución para el cliente y archivá el servicio.</span></p>`; };
+
   function proximoPaso(c) {
     const nota = t => `<p class="ayuda">${t}</p>`;
     const cerrarBtn = principal => boton('modalCerrar', c, 'Cerrar el caso', principal);
     if (!S.abierto(c)) return nota(`Cerrado el ${fechaHora(c.cerrado)}.`) + `<p><b>Resolución:</b> ${esc(c.resolucion)}</p>`;
-    if (c.tipo === 'taller') return App.tallerPaso(c) + (c.estado === 'ingresado' ? `<button type="button" class="btn-link" data-accion="modalCerrar" data-caso="${c.id}">Se cargó por error: anular el ingreso…</button>` : '');
+    if (c.tipo === 'taller') return App.cierreTecnicoTaller(c) + App.tallerPaso(c) + (c.estado === 'ingresado' ? `<button type="button" class="btn-link" data-accion="modalCerrar" data-caso="${c.id}">Se cargó por error: anular el ingreso…</button>` : '');
     const k = c.tipo + ':' + c.estado;
     const derivarBtn = p => boton('modalDerivar', c, 'Derivar a HanColor', p);
     const cargoBtn = boton('modalCargo', c, 'Despachar con cargo (sin garantía)');
@@ -214,12 +226,12 @@ import { Recorrido } from '../recorrido.js';
       'repuesto:despachado': () => nota('Cuando la pieza llegue, registralo acá.') + boton('llegada', c, 'Registrar llegada de la pieza', true),
       'repuesto:recibido': () => cerrarBtn(true),
       'remoto:nuevo': () => `<form data-form="agendar" data-caso="${c.id}" class="apilado">${nota(`El cliente no elige horario: lo asigna Coordinación.${c.contactoHorario ? ` <b>Prefiere:</b> ${horarioCliente(c)}.` : ''}`)}${turnoCampos(c, false)}<p class="error" data-error role="alert"></p><button class="btn btn-p btn-block">Asignar horario</button></form>`,
-      'remoto:agendado': () => nota(`Turno: <b>${fechaHora(c.turno)}</b>${c.tecnicoId ? ' con ' + esc(S.nombreTecnico(c.tecnicoId)) : ''}.`) + boton('avanzar', c, 'Marcar como realizado', true, 'data-estado="realizado"') + boton('modalTurno', c, 'Cambiar el horario'),
-      'remoto:realizado': () => cerrarBtn(true),
+      'remoto:agendado': () => nota(`Turno: <b>${fechaHora(c.turno)}</b>${c.tecnicoId ? ' con ' + esc(S.nombreTecnico(c.tecnicoId)) : ''}.`) + boton('avanzar', c, 'Marcar como realizado', true, 'data-estado="realizado"') + boton('modalTurno', c, 'Cambiar el horario') + reasignarHTML(c),
+      'remoto:realizado': () => cierreTecnico(c) + boton('modalCerrar', c, 'Escribir la devolución y archivar', true),
       'visita:nuevo': () => `<form data-form="asignar" data-caso="${c.id}" class="apilado">${turnoCampos(c, true)}<p class="error" data-error role="alert"></p><button class="btn btn-p btn-block">Asignar visita</button></form>`,
-      'visita:asignada': () => nota(`<b>${esc(S.nombreTecnico(c.tecnicoId))}</b> va el <b>${fechaHora(c.turno)}</b>.`) + boton('modalTurno', c, 'Cambiar técnico o fecha'),
-      'visita:en_sitio': () => nota(`${esc(S.nombreTecnico(c.tecnicoId))} está en sitio. Vas a poder cerrar cuando cargue el informe.`),
-      'visita:informada': () => nota('Revisá el informe y, si corresponde, compartilo con el cliente desde Archivos.') + cerrarBtn(true),
+      'visita:asignada': () => nota(`<b>${esc(S.nombreTecnico(c.tecnicoId))}</b> va el <b>${fechaHora(c.turno)}</b>.`) + boton('modalTurno', c, 'Cambiar técnico o fecha') + reasignarHTML(c),
+      'visita:en_sitio': () => nota(`${esc(S.nombreTecnico(c.tecnicoId))} está en sitio. Cuando cierre el caso, te llega para hacer la devolución.`) + reasignarHTML(c),
+      'visita:informada': () => cierreTecnico(c) + boton('modalCerrar', c, 'Escribir la devolución y archivar', true),
       'insumos:nuevo': () => boton('avanzar', c, 'Preparar pedido', true, 'data-estado="preparacion"'),
       'insumos:preparacion': () => formEnvio(c, 'Despachar pedido'),
       'insumos:despachado': () => boton('llegada', c, 'Registrar entrega', true),
@@ -274,6 +286,8 @@ import { Recorrido } from '../recorrido.js';
     const garantiaHC = c.fabrica ? `<p>${c.fabrica.resolucion === 'pendiente' ? chip('Sin respuesta', 'aviso') : chip(c.fabrica.resolucion === 'aprobada' ? 'Aprobada' : 'Rechazada', c.fabrica.resolucion === 'aprobada' ? 'ok' : 'peligro')}</p>
       ${c.fabrica.respuesta ? `<blockquote>${esc(c.fabrica.respuesta)}<small>HanColor · ${fechaHora(c.fabrica.respondido)}</small></blockquote>` : ''}
       ${App.relojChina()}
+      <form data-form="reclamo" data-caso="${c.id}" class="en-fila"><label class="campo crece"><span>N° de caso de garantía de HanColor</span><input name="reclamo" value="${esc(c.fabrica.reclamo)}" placeholder="El que te pasa HanColor" autocomplete="off"></label><button class="btn">Guardar</button><p class="error" data-error role="alert"></p></form>
+      ${c.fabrica.reclamo ? `<button type="button" class="btn btn-block btn-wa" data-accion="whatsapp" data-caso="${c.id}">${icono('whatsapp')}Avisarle al cliente el número</button>` : ''}
       <button type="button" class="btn btn-block" data-accion="modalVistaFabrica" data-caso="${c.id}">${icono('candado')}Ver qué ve HanColor</button>` : '';
     const margen = c.costos.precio - c.costos.costo;
     const cobros = S.cobrosCaso(c.id);
@@ -312,12 +326,21 @@ import { Recorrido } from '../recorrido.js';
             (c.items.length ? tabla(['Insumo', 'Cantidad', 'Unidad'], c.items.map(i => ({ celdas: [esc(i.descripcion), `<span class="mono">${i.cantidad}</span>`, esc(i.unidad)] })), { apilar: false }) : '') +
             (enlazados.length ? `<p class="ayuda">Casos relacionados: ${enlazados.map(linkCaso).join(' · ')}</p>` : ''))}
           ${c.observaciones.length ? seccion(c.tipo === 'taller' ? 'Notas del técnico' : 'Observaciones de campo', `<ul class="lista">${c.observaciones.map(o => `<li><div><b>${esc(o.quien)} · ${fechaHora(o.fecha)}</b><small>${esc(o.texto)}</small></div></li>`).join('')}</ul>`) : ''}
+          ${registroGrafico(c)}
           ${seccion('Conversación', conversacion(c))}
           ${seccion('Archivos', UI.adjuntos(c.adjuntos, { extra: extraAdjunto(c) }) + `<form data-form="subirCoord" data-caso="${c.id}" class="subir">${UI.selector('sub_' + c.id)}<p class="error" data-error role="alert"></p><button class="btn btn-sm">Guardar en el caso</button></form>`)}
           ${seccion('Historial del caso', historialCaso(c), `<span class="solo">${icono('candado')}No se puede borrar</span>`)}
         </div>
       </div>`;
   }
+
+  App.formularios.reclamo = f => UI.resolver(f, S.cargarReclamo(f.dataset.caso, UI.datos(f).reclamo, yo()), { toast: 'Número guardado: avisale al cliente por WhatsApp' });
+  /* Registro gráfico del técnico: cómo encontró el equipo y cómo lo dejó */
+  const registroGrafico = c => {
+    const de = etapa => c.adjuntos.filter(a => a.etapa === etapa);
+    if (!de('antes').length && !de('despues').length) return '';
+    return seccion('Registro gráfico', `<div class="grilla registro-grafico">${Object.entries(S.ETAPAS).map(([k, t]) => `<div><h3>${t}</h3>${de(k).length ? UI.adjuntos(de(k)) : '<p class="nada">Sin fotos.</p>'}</div>`).join('')}</div>`, `<span class="solo">${icono('candado')}Solo Ricser</span>`);
+  };
 
   App.cambios.prioridad = async el => { const r = await S.cambiarPrioridad(el.dataset.caso, el.value, yo()); UI.toast(r.error || 'Urgencia actualizada'); };
   App.cambios.facturaCaso = async el => { const r = await S.facturarCaso(el.dataset.caso, el.value, yo()); UI.toast(r.error || 'Facturación actualizada'); };
@@ -340,9 +363,10 @@ import { Recorrido } from '../recorrido.js';
   };
   App.acciones.modalCerrar = el => {
     const c = S.caso(el.dataset.caso), servicio = c.tipo === 'visita' || c.tipo === 'remoto';
-    UI.modal({ titulo: c.tipo === 'taller' ? `Anular el ingreso ${c.numero}` : `Cerrar ${c.numero}`, cuerpo: () => `<form data-form="cerrarCaso" data-caso="${c.id}" class="apilado"><label class="campo"><span>Cómo se resolvió (el cliente lo ve)</span><textarea name="resolucion" rows="3" data-borrador="cie:${c.id}" placeholder="Ej.: pieza instalada y probada"></textarea></label>
+    const devolucion = servicio && ['informada', 'realizado'].includes(c.estado);
+    UI.modal({ titulo: c.tipo === 'taller' ? `Anular el ingreso ${c.numero}` : devolucion ? `Devolución y archivo de ${c.numero}` : `Cerrar ${c.numero}`, cuerpo: () => `<form data-form="cerrarCaso" data-caso="${c.id}" class="apilado"><label class="campo"><span>${devolucion ? 'Devolución para el cliente (la lee en su portal)' : 'Cómo se resolvió (el cliente lo ve)'}</span><textarea name="resolucion" rows="3" data-borrador="cie:${c.id}" placeholder="Ej.: pieza instalada y probada"></textarea></label>
       ${servicio ? `<label class="check"><input type="checkbox" name="primeraVez" value="1" checked>Se resolvió en la primera intervención</label><p class="ayuda">Alimenta la efectividad del técnico en los informes de gestión.</p>` : ''}
-      <p class="ayuda">El caso queda en el historial con todos sus mensajes y archivos.</p><p class="error" data-error role="alert"></p><button class="btn btn-p">Cerrar el caso</button></form>` });
+      <p class="ayuda">El caso queda en el historial con todos sus mensajes y archivos.</p><p class="error" data-error role="alert"></p><button class="btn btn-p">${devolucion ? 'Archivar el servicio' : 'Cerrar el caso'}</button></form>` });
   };
   App.formularios.cerrarCaso = f => { const d = UI.datos(f); return UI.resolver(f, S.cerrar(f.dataset.caso, d.resolucion, yo(), { primeraVez: f.elements.primeraVez ? f.elements.primeraVez.checked : undefined }), { cerrar: true, limpiar: 'cie:' + f.dataset.caso, toast: 'Caso cerrado' }); };
 

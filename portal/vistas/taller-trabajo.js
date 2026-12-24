@@ -40,6 +40,8 @@ import { App, UI } from '../ui.js';
       return chip(hay >= r.cantidad ? `Hay ${hay} en ${x.ubicacion}` : `Hay ${hay} de ${r.cantidad} en ${x.ubicacion}`, hay >= r.cantidad ? 'ok' : 'aviso');
     }
     if (r.estado === 'reservado') { const x = S.stockDe(r.stockId); return `del depósito, ${esc(x ? x.ubicacion : '—')}`; }
+    const rep = r.reposicionId && S.db.reposiciones.find(p => p.id === r.reposicionId);
+    if (r.estado === 'pedido' && rep) return `a HanColor<small>${rep.estado === 'despachado' ? `despachado ${U.hace(rep.despachado)} · guía <span class="mono">${esc(rep.guia)}</span>${rep.eta ? ` · llega ${U.dia(rep.eta)}` : ''}` : `pedido ${U.hace(rep.pedido)}: falta que HanColor lo despache`}</small>`;
     if (r.estado === 'pedido') return `a ${esc(r.proveedor)}${caso ? ` · <a class="mono" href="${BASE}/casos/${caso.numero}">${caso.numero}</a><small>${esc(S.estadoInfo(caso).texto)}</small>` : ''}${r.eta ? `<small>llega ${U.dia(r.eta)}${r.eta < hoy() ? ': atrasado' : ''}</small>` : ''}`;
     if (r.estado === 'llego') return `llegó el ${fecha(r.fecha)}, para esta reparación`;
     if (r.estado === 'usado') return `lo usó ${esc(r.quien)} el ${fecha(r.fecha)}`;
@@ -58,7 +60,7 @@ import { App, UI } from '../ui.js';
   function repuestosHTML(c) {
     const rs = c.taller.repuestos, puede = enObra(c), conStock = rs.filter(r => r.estado === 'falta' && S.hayPara(c, r).hay > 0).length;
     const resumen = Object.entries(S.ESTADO_REP).filter(([k]) => k !== 'liberado').map(([k, [n, t]]) => { const q = rs.filter(r => r.estado === k).length; return q ? chip(`${q} ${q === 1 ? n.toLowerCase() : VARIOS[k]}`, t) : ''; }).join('');
-    const tabla = rs.length ? App.tablaHTML(['Repuesto', 'Cantidad', 'Estado', 'Dónde está', ''], rs.map(r => ({ clase: r.estado === 'liberado' ? 'apagada' : '', celdas: [`<b>${esc(r.pieza)}</b>`, `<span class="mono">${r.cantidad}</span>`, chip(...S.ESTADO_REP[r.estado]), dondeEsta(c, r), `<span class="acciones">${accionesRep(c, r)}</span>`] })))
+    const tabla = rs.length ? App.tablaHTML(['Repuesto', 'Cantidad', 'Estado', 'Stock y dónde está', ''], rs.map(r => ({ clase: r.estado === 'liberado' ? 'apagada' : '', celdas: [`<b>${esc(r.pieza)}</b>`, `<span class="mono">${r.cantidad}</span>`, chip(...S.ESTADO_REP[r.estado]), dondeEsta(c, r), `<span class="acciones">${accionesRep(c, r)}</span>`] })))
       : `<p class="nada">${puede ? 'Anotá qué repuestos hacen falta y te decimos si hay en el depósito.' : 'No se anotaron repuestos.'}</p>`;
     return bloque('tal-repuestos', 'Repuestos', `<div class="apilado">${tabla}
       ${puede ? `<form data-form="repSumar" data-caso="${c.id}" class="en-fila rep-sumar"><label class="campo crece"><span>Qué repuesto hace falta</span><input name="pieza" list="rep-piezas" autocomplete="off" data-borrador="rep:${c.id}:p" placeholder="Ej.: Placa principal"></label><label class="campo corto"><span>Cantidad</span><input type="number" min="1" max="99" name="cantidad" value="1" data-borrador="rep:${c.id}:c"></label><button class="btn btn-p">Ver si hay</button>${ERROR}</form>${piezasLista('rep-piezas')}
@@ -75,8 +77,8 @@ import { App, UI } from '../ui.js';
     UI.modal({ titulo: `Pedir ${r.pieza} × ${r.cantidad}`, cuerpo: () => {
       const a = App.borradores[k + ':a'] || 'hancolor';
       return `<form data-form="repPedir" data-caso="${c.id}" data-id="${r.id}" class="apilado">
-        ${UI.opciones('a', [['hancolor', 'A HanColor', c.cobertura === 'garantia' ? 'Reclamo de garantía' : 'Se abre un caso enlazado'], ['proveedor', 'A otro proveedor', 'Queda anotado acá']], a, { leyenda: 'A quién se lo pedís', borrador: k + ':a', cambio: 'repDestino' })}
-        ${a === 'proveedor' ? `<label class="campo"><span>Proveedor</span><input name="proveedor" data-borrador="${k}:prov"></label><label class="campo"><span>Llegada estimada (opcional)</span><input type="date" name="eta" min="${hoy()}" data-borrador="${k}:eta"></label>`
+        ${UI.opciones('a', [['hancolor', 'Garantía de HanColor', c.cobertura === 'garantia' ? 'Reclamo de garantía' : 'Se abre un caso enlazado'], ['compra', 'Comprarlo a HanColor', 'Lo ve en su portal y lo despacha'], ['proveedor', 'A otro proveedor', 'Queda anotado acá']], a, { leyenda: 'A quién se lo pedís', borrador: k + ':a', cambio: 'repDestino' })}
+        ${a === 'compra' ? '<p class="ayuda">HanColor lo ve en su portal con la pieza, el modelo y la cantidad (sin datos del cliente ni precios) y carga la guía cuando lo despacha. Cuando llega, queda para esta reparación.</p>' : a === 'proveedor' ? `<label class="campo"><span>Proveedor</span><input name="proveedor" data-borrador="${k}:prov"></label><label class="campo"><span>Llegada estimada (opcional)</span><input type="date" name="eta" min="${hoy()}" data-borrador="${k}:eta"></label>`
     : `<label class="campo"><span>Falla, sin datos del cliente</span><textarea name="descripcion" rows="3" data-borrador="${k}:desc">${esc(diagnosticoActual(c))}</textarea></label><p class="ayuda">Desde ese caso se lo derivás a HanColor. Cuando registres la llegada, queda listo para esta reparación.</p>`}
         ${S.conCargoPendiente(c) ? `<p class="alerta t-aviso">${icono('alerta')}<span>Todavía no aprobaron el presupuesto. Si dicen que no, el repuesto queda en el depósito.</span></p>` : ''}
         ${ERROR}<button class="btn btn-p">Hacer el pedido</button></form>`;
@@ -84,7 +86,7 @@ import { App, UI } from '../ui.js';
   };
   App.cambios.repDestino = () => UI.refrescarModal();
   App.formularios.repPedir = async f => {
-    const id = f.dataset.caso, r = await S.pedirRepuestoTaller(id, f.dataset.id, Object.assign({ diagnostico: diagnosticoActual(S.caso(id)) }, UI.datos(f)), yo());
+    const id = f.dataset.caso, d = UI.datos(f), r = d.a === 'compra' ? await S.pedirAHanColor(id, f.dataset.id, yo()) : await S.pedirRepuestoTaller(id, f.dataset.id, Object.assign({ diagnostico: diagnosticoActual(S.caso(id)) }, d), yo());
     if (r.error) return UI.fallo(f, r.error);
     UI.limpiar(`rep:${id}:ped`); UI.cerrarModal();
     UI.toast(r.numero ? `${r.numero} creado` : 'Pedido anotado', r.numero ? { href: `${BASE}/casos/${r.numero}`, enlace: 'Derivarlo a HanColor', ms: 8000, tono: 'ok' } : { tono: 'ok' });
@@ -172,7 +174,8 @@ import { App, UI } from '../ui.js';
   /* ---------- Depósito: repuestos en stock ---------- */
   let buscado = '';
   App.tabsTaller = activa => `<nav class="pestanas" aria-label="Taller">${[['', 'Equipos', S.enTaller().length], ['repuestos', 'Depósito de repuestos', S.stockBajo().length]].map(([k, t, n]) => `<a href="${BASE}/taller${k ? '/' + k : ''}"${k === activa ? ' aria-current="page"' : ''}>${t}${n ? ` <span class="mono${k ? ' tarde' : ''}">${n}</span>` : ''}</a>`).join('')}</nav>`;
-  const enCamino = x => S.db.reposiciones.filter(p => p.stockId === x.id && p.estado === 'pedido');
+  const viniendo = p => p.estado === 'pedido' || p.estado === 'despachado';
+  const enCamino = x => S.db.reposiciones.filter(p => p.stockId === x.id && viniendo(p));
   const modelos = x => (x.modelos.length ? x.modelos.map(esc).join(', ') : 'Todos los modelos');
   const tablaStock = () => {
     const q = U.clave(buscado), lista = S.db.stock.filter(x => !q || [x.pieza, x.ubicacion, ...x.modelos].some(v => U.clave(v).includes(q))).sort((a, b) => a.pieza.localeCompare(b.pieza));
@@ -183,12 +186,12 @@ import { App, UI } from '../ui.js';
     }), { vacio: 'Ningún repuesto coincide con la búsqueda.' });
   };
   App.stockHTML = () => {
-    const bajos = S.stockBajo(), sinPedir = bajos.filter(x => !enCamino(x).length), camino = S.db.reposiciones.filter(p => p.estado === 'pedido').sort((a, b) => (a.eta || '9').localeCompare(b.eta || '9'));
+    const bajos = S.stockBajo(), sinPedir = bajos.filter(x => !enCamino(x).length), camino = S.db.reposiciones.filter(viniendo).sort((a, b) => (a.eta || '9').localeCompare(b.eta || '9'));
     const reservadas = S.db.stock.reduce((n, x) => n + x.cantidad - S.disponible(x), 0), dato = (n, t, alerta) => `<div class="dato${alerta && n ? ' dato-alerta' : ''}"><b class="mono">${n}</b><span>${t}</span></div>`;
     return App.cabeceraPagina('Taller', 'Qué repuestos hay en el depósito, cuáles están reservados y cuáles hay que pedir.', `<button type="button" class="btn btn-p" data-accion="stockNuevo">${icono('mas')}Sumar un repuesto</button>`) + App.tabsTaller('repuestos') +
       `<div class="datos taller-n">${dato(S.db.stock.length, 'repuestos distintos')}${dato(S.db.stock.reduce((n, x) => n + x.cantidad, 0), 'unidades en stock')}${dato(reservadas, 'reservadas para reparaciones')}${dato(bajos.length, 'por debajo del mínimo', true)}</div>` +
       (sinPedir.length || camino.length ? App.seccionHTML('Para reponer', `<ul class="lista">${sinPedir.map(x => `<li><div><b>${esc(x.pieza)}</b><small>${modelos(x)} · disponibles ${S.disponible(x)}, mínimo ${x.minimo}</small></div><button type="button" class="btn btn-sm btn-p" data-accion="stockReponer" data-id="${x.id}">Hacer el pedido</button></li>`).join('')}
-        ${camino.map(p => { const x = S.stockDe(p.stockId); return `<li><div><b>${esc(x.pieza)} × ${p.cantidad}</b><small>${modelos(x)} · pedido a ${esc(p.proveedor)} ${U.hace(p.pedido)}${p.eta ? ` · llega ${U.dia(p.eta)}${p.eta < hoy() ? ', atrasado' : ''}` : ''}</small></div><button type="button" class="btn btn-sm" data-accion="stockLlego" data-id="${p.id}">Llegó</button></li>`; }).join('')}</ul>`) : '') +
+        ${camino.map(p => { const x = S.stockDe(p.stockId); return `<li><div><b>${esc(x.pieza)} × ${p.cantidad}</b><small>${modelos(x)} · pedido a ${esc(p.proveedor)} ${U.hace(p.pedido)}${p.casoId ? ` para ${esc(p.casoId)}` : ''}${p.estado === 'despachado' ? ` · despachado, guía ${esc(p.guia)}` : ''}${p.eta ? ` · llega ${U.dia(p.eta)}${p.eta < hoy() ? ', atrasado' : ''}` : ''}</small></div><button type="button" class="btn btn-sm" data-accion="stockLlego" data-id="${p.id}">Llegó</button></li>`; }).join('')}</ul>`) : '') +
       App.seccionHTML('Depósito', `<div class="filtros"><label class="campo crece"><span>Buscar</span><input type="search" id="q-stock" value="${esc(buscado)}" data-entrada="stockQ" placeholder="Repuesto, modelo o ubicación"></label></div><div id="res-stock">${tablaStock()}</div>`, `<span class="solo">${icono('candado')}Solo Ricser</span>`);
   };
   App.entradas.stockQ = el => { buscado = el.value; $('#res-stock').innerHTML = tablaStock(); };
@@ -209,7 +212,7 @@ import { App, UI } from '../ui.js';
       ${campo('eta', 'Llegada estimada (opcional)', { type: 'date', extra: `min="${hoy()}"` })}${ERROR}<button class="btn btn-p">Hacer el pedido</button></form>` });
   };
   App.formularios.stockReponer = f => UI.resolver(f, S.reponerStock(f.dataset.id, UI.datos(f), yo()), { cerrar: true, toast: 'Pedido anotado', toastOpc: { tono: 'ok' } });
-  App.acciones.stockLlego = el => avisar(S.llegoReposicion(el.dataset.id, yo()), 'Entró al depósito');
+  App.acciones.stockLlego = el => { const p = S.db.reposiciones.find(y => y.id === el.dataset.id); avisar(S.llegoReposicion(el.dataset.id, yo()), p && p.casoId ? `Llegó: queda para ${p.casoId}` : 'Entró al depósito'); };
   App.acciones.stockNuevo = () => UI.modal({ titulo: 'Sumar un repuesto al depósito', cuerpo: () => `<form data-form="stockNuevo" class="apilado">
       ${campo('pieza', 'Repuesto', { extra: 'list="stock-piezas"' })}${piezasLista('stock-piezas')}${campo('modelos', 'Para qué modelos, separados por coma (vacío: todos)', { ph: 'Ej.: DTF UV 30 cm, DTF UV 60 cm' })}
       <div class="grilla">${campo('cantidad', 'Cantidad', { type: 'number', value: 0, extra: 'min="0"' })}${campo('minimo', 'Mínimo a tener', { type: 'number', value: 0, extra: 'min="0"' })}</div>

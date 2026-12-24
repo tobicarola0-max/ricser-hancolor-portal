@@ -6,7 +6,7 @@ import type { Fila } from './traductor.ts';
 export type Rol = 'admin_general' | 'coordinacion' | 'tecnico' | 'fabrica' | 'cliente';
 export type Sesion = { id: string; rol: Rol; nombre: string; correo: string; puesto: string; zona: string; telefono: string; empresa: string | null; contacto: string | null };
 /* Qué hay que leer para decidir. Lo interpreta la función contexto_accion de la base */
-export type Contexto = { casos?: string[]; clientes?: string[]; maestros?: boolean; taller?: boolean; pieza?: string; avisos?: string[]; consulta?: string; comunicacion?: string };
+export type Contexto = { casos?: string[]; clientes?: string[]; maestros?: boolean; taller?: boolean; pieza?: string; avisos?: string[]; consulta?: string; comunicacion?: string; consultasTec?: boolean };
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Args = any[];
 type Accion = {
@@ -50,8 +50,20 @@ export const ACCIONES: Record<string, Accion> = {
   cambiarPrioridad: coord(2),
   llegarASitio: { roles: ['tecnico'], actor: 1, contexto: elCaso },
   cargarInforme: { roles: ['tecnico'], actor: 2, contexto: elCaso },
-  pedirPieza: { roles: ['tecnico'], actor: 2, contexto: elCaso },
   notaTaller: { roles: ['tecnico'], actor: 2, contexto: elCaso },
+  /* Lo que hace el técnico desde su servicio: fotos, cierre y reporte de garantía (llega derivado a HanColor) */
+  cargarFotos: { roles: ['tecnico', 'coordinacion'], actor: 3, contexto: elCaso },
+  cerrarCasoTecnico: { roles: ['tecnico'], actor: 2, contexto: elCaso },
+  reportarGarantia: { roles: ['tecnico'], actor: 2, contexto: elCaso },
+  reasignarTecnico: coord(2),
+  cargarReclamo: coord(2),
+  /* Consultas entre técnicos: solo el equipo técnico */
+  abrirConsultaTec: { roles: ['tecnico'], actor: 1, contexto: a => (a[0]?.casoId ? { casos: [texto(a[0].casoId, 40)], consultasTec: true } : { consultasTec: true }) },
+  responderConsultaTec: { roles: ['tecnico'], actor: 2, contexto: () => ({ consultasTec: true }) },
+  resolverConsultaTec: { roles: ['tecnico'], actor: 1, contexto: () => ({ consultasTec: true }) },
+  /* Pedido de repuestos a HanColor: Ricser lo pide desde la reparación y la fábrica lo despacha */
+  pedirAHanColor: coord(2, casoTaller),
+  despacharPedido: { roles: ['fabrica'], actor: 2, contexto: () => ({}) },
   asignarTaller: coord(2, casoTaller),
   cerrar: coord(2),
   guardarCostos: coord(3),

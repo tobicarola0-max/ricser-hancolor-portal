@@ -25,7 +25,7 @@ const llamar = (quien: Identidad, sql: string, a: any[] = []) => como(db, quien,
 const funcion = async (quien: Identidad, f: string, a: any[] = []) => (await llamar(quien, `select public.${f}(${a.map((_, i) => `$${i + 1}`).join(',')}) as r`, a))[0].r;
 const rechaza = (p: Promise<unknown>, motivo: RegExp, que: string) => assert.rejects(p, (e: any) => { assert.match(`${e.code} ${e.message}`, motivo, `${que}: ${e.message}`); return true; }, que);
 const aplicar = (u: string, cambios: object) => funcion(SERVIDOR, 'aplicar_cambios', [id[u], JSON.stringify(cambios)]);
-const TABLAS = ['clients', 'profiles', 'client_contacts', 'client_billing_entities', 'equipments', 'equipment_charges', 'cases', 'case_events', 'case_messages', 'case_observations', 'case_attachments', 'communications', 'notifications', 'after_hours_inquiries', 'stock_items', 'stock_orders', 'counters', 'upload_tickets', 'audit_logs', 'rate_limits'];
+const TABLAS = ['clients', 'profiles', 'client_contacts', 'client_billing_entities', 'equipments', 'equipment_charges', 'cases', 'case_events', 'case_messages', 'case_observations', 'case_attachments', 'communications', 'notifications', 'after_hours_inquiries', 'stock_items', 'stock_orders', 'counters', 'upload_tickets', 'audit_logs', 'rate_limits', 'tech_questions', 'tech_answers'];
 const DEL_SERVIDOR = ['counters', 'upload_tickets', 'rate_limits'];
 
 before(async () => {
@@ -159,6 +159,53 @@ describe('El técnico y su banco del taller', () => {
     assert.equal((await uno('select author_name from case_observations where case_number = $1 and body = $2', [mio.number, 'Fuente revisada'])).author_name, 'Leonardo');
     await rechaza(aplicar('leonardo', { insertar: [{ tabla: 'case_observations', fila: { case_number: ajeno.number, body: 'x' } }] }), PERMISO, 'equipo de otro técnico');
     await rechaza(aplicar('leonardo', { actualizar: [{ tabla: 'cases', id: mio.number, version: mio.version, fila: { workshop: {} } }] }), PERMISO, 'datos del taller');
+  });
+});
+
+describe('Lo nuevo del técnico: cierre, garantía, fotos y consultas', () => {
+  const PERMISO = /42501.*no tiene permiso/;
+  test('del taller solo puede tocar su cierre técnico', async () => {
+    const c = await uno(`select number, version, workshop from cases where type = 'taller' and status <> 'cerrado' and technician_id = $1`, [id.leonardo]);
+    await rechaza(aplicar('leonardo', { actualizar: [{ tabla: 'cases', id: c.number, version: c.version, fila: { workshop: { ...c.workshop, ubicacion: 'Mi casa' } } }] }), PERMISO, 'cambiar dónde está');
+    await aplicar('leonardo', { actualizar: [{ tabla: 'cases', id: c.number, version: c.version, fila: { workshop: { ...c.workshop, cierreTecnico: { quien: 'Leonardo', resumen: 'Listo' } } } }] });
+    assert.equal((await uno('select workshop -> \'cierreTecnico\' ->> \'resumen\' as r from cases where number = $1', [c.number])).r, 'Listo');
+  });
+  test('la evidencia y el mail a HanColor solo salen de su reporte de garantía', async () => {
+    const v = await uno(`select number from cases where type = 'visita' and technician_id = $1 limit 1`, [id.cristian]);
+    await rechaza(aplicar('cristian', { insertar: [{ tabla: 'communications', fila: { channel: 'mail', audience: 'fabrica', recipient: 'x@hancolor.example', subject: 'x', body: 'x', case_number: v.number } }] }), PERMISO, 'mail desde una visita');
+    await rechaza(aplicar('cristian', { insertar: [{ tabla: 'cases', fila: { type: 'visita', channel: 'tecnico', status: 'fabrica', client_id: (await uno('select client_id from cases where number = $1', [v.number])).client_id, origin_case: v.number } }] }), PERMISO, 'otro tipo de caso');
+  });
+  test('consultas entre técnicos: firma la base, nadie más escribe y las respuestas no se cambian', async () => {
+    await aplicar('cristian', { insertar: [{ tabla: 'tech_questions', fila: { body: '¿Alguien cambió un damper del DTF?', author_name: 'Otro nombre', equipment_model: 'DTF UV 60 cm' } }] });
+    const q = await uno(`select id, version, author_name, author_id from tech_questions where body like '¿Alguien cambió%'`);
+    assert.deepEqual([q.author_name, q.author_id], ['Cristian', id.cristian], 'la firma la pone la base');
+    const ajeno = await uno(`select number from cases where type = 'visita' and technician_id = $1 limit 1`, [id.ian]);
+    await rechaza(aplicar('cristian', { insertar: [{ tabla: 'tech_questions', fila: { body: 'x', case_number: ajeno.number } }] }), PERMISO, 'compartir un caso que no es suyo');
+    for (const u of ['paula', 'hancolor']) await rechaza(aplicar(u, { insertar: [{ tabla: 'tech_questions', fila: { body: 'x' } }] }), PERMISO, u);
+    await aplicar('ian', { insertar: [{ tabla: 'tech_answers', fila: { question_id: q.id, body: 'Sí: revisá la presión antes.' } }] });
+    const a = await uno('select id, version, author_name from tech_answers where question_id = $1', [q.id]);
+    assert.equal(a.author_name, 'Ian');
+    await assert.rejects(aplicar('ian', { actualizar: [{ tabla: 'tech_answers', id: a.id, version: a.version, fila: { body: 'otra cosa' } }] }), 'una respuesta no se reescribe');
+    await rechaza(aplicar('ian', { actualizar: [{ tabla: 'tech_questions', id: q.id, version: q.version, fila: { solved: true } }] }), PERMISO, 'solo quien preguntó la cierra');
+    await aplicar('cristian', { actualizar: [{ tabla: 'tech_questions', id: q.id, version: q.version, fila: { solved: true } }] });
+    const r = await funcion(persona('ian'), 'portal_tecnico');
+    assert.ok(r.tech_questions.some((x: any) => x.id === q.id && x.solved) && r.tech_answers.some((x: any) => x.question_id === q.id), 'todos los técnicos la leen');
+    for (const u of ['paula', 'hancolor']) assert.equal((await llamar(persona(u), 'select * from tech_questions')).length, 0, u);
+  });
+});
+
+describe('Pedidos de repuestos a HanColor', () => {
+  const PERMISO = /42501.*no tiene permiso/;
+  test('HanColor ve sus pedidos sin precios ni el caso, y solo los despacha', async () => {
+    const f = await funcion(persona('hancolor'), 'portal_fabrica'), o = f.factory_orders[0];
+    assert.ok(o, 've el pedido a HanColor');
+    assert.deepEqual(Object.keys(o).sort(), ['carrier', 'created_at', 'dispatched_at', 'eta', 'id', 'models', 'part', 'quantity', 'received_at', 'status', 'waybill']);
+    for (const u of ['cristian', 'paula']) assert.equal((await llamar(persona(u), 'select * from public.factory_orders')).length, 0, u);
+    const p = await uno('select id, version from stock_orders where id = $1', [o.id]);
+    await rechaza(aplicar('hancolor', { actualizar: [{ tabla: 'stock_orders', id: p.id, version: p.version, fila: { quantity: 99 } }] }), PERMISO, 'la cantidad');
+    await rechaza(aplicar('hancolor', { actualizar: [{ tabla: 'stock_orders', id: p.id, version: p.version, fila: { status: 'recibido' } }] }), PERMISO, 'marcarlo recibido');
+    await aplicar('hancolor', { actualizar: [{ tabla: 'stock_orders', id: p.id, version: p.version, fila: { status: 'despachado', waybill: 'AWB 1', carrier: 'Courier' } }] });
+    assert.equal((await uno('select status from stock_orders where id = $1', [p.id])).status, 'despachado');
   });
 });
 

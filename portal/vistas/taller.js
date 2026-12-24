@@ -148,6 +148,8 @@ import { App, UI } from '../ui.js';
       ${ERROR}<button class="btn btn-p">Guardar la fecha</button></form>` });
   };
   App.formularios.tallerFecha = f => { const d = UI.datos(f); return UI.resolver(f, S.cambiarPromesa(f.dataset.caso, d.fecha, d.motivo, yo()), { cerrar: true, toast: 'Fecha guardada: avisale al cliente' }); };
+  /* El técnico avisó desde su portal que terminó: Coordinación revisa y sigue con la entrega */
+  App.cierreTecnicoTaller = c => (S.cierrePendiente(c) ? `<p class="alerta t-ok">${icono('ok')}<span><b>${esc(c.taller.cierreTecnico.quien)} terminó el trabajo</b> (${U.hace(c.taller.cierreTecnico.fecha)}): ${esc(c.taller.cierreTecnico.resumen)}</span></p>` : '');
   App.formularios.tallerTecnico = f => UI.resolver(f, S.asignarTaller(f.dataset.caso, UI.datos(f).tecnico, yo()), { toast: 'Técnico asignado: ya lo ve en su portal' });
   App.formularios.tallerUbicar = f => UI.resolver(f, S.ubicarTaller(f.dataset.caso, UI.datos(f).ubicacion, yo()), { toast: 'Ubicación actualizada' });
 

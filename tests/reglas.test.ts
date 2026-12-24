@@ -39,8 +39,8 @@ describe('Permisos por rol en el servidor', () => {
   test('qué puede hacer cada uno fuera de Coordinación', () => {
     const de = (r: string) => Object.entries(ACCIONES).filter(([, a]) => (a.roles as string[]).includes(r)).map(([n]) => n).sort();
     assert.deepEqual(de('cliente'), ['adjuntar', 'crearCaso', 'mensaje', 'registrarConsulta']);
-    assert.deepEqual(de('tecnico'), ['cargarInforme', 'llegarASitio', 'notaTaller', 'pedirPieza']);
-    assert.deepEqual(de('fabrica'), ['despachar', 'leerAvisos', 'mensaje', 'responderFabrica']);
+    assert.deepEqual(de('tecnico'), ['abrirConsultaTec', 'cargarFotos', 'cargarInforme', 'cerrarCasoTecnico', 'llegarASitio', 'notaTaller', 'reportarGarantia', 'resolverConsultaTec', 'responderConsultaTec']);
+    assert.deepEqual(de('fabrica'), ['despachar', 'despacharPedido', 'leerAvisos', 'mensaje', 'responderFabrica']);
   });
   test('el navegador pide las mismas acciones que autoriza el servidor', async () => {
     const lista = (await readFile(fileURLToPath(new URL('../portal/almacen.js', import.meta.url)), 'utf8')).match(/const ACCIONES = \[([\s\S]*?)\];/)![1].match(/'(\w+)'/g)!.map(x => x.slice(1, -1));

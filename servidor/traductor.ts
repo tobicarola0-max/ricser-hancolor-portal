@@ -40,14 +40,19 @@ const MAPAS: Record<string, { tabla: string; campos: Mapa }> = {
   novedades: { tabla: 'notifications', campos: { id: ['id', id], casoId: ['case_number', id], clienteId: ['client_id', id], coordinadorId: ['coordinator_id', id], texto: ['body', txt], leido: ['is_read', si], fecha: ['created_at', instante, 'lee'] } },
   consultas: { tabla: 'after_hours_inquiries', campos: { id: ['id', id], clienteId: ['client_id', id], contactoId: ['contact_id', id], texto: ['body', txt], estado: ['status', txt], respuesta: ['answer', txt], atendidaPor: ['answered_by', txt], atendidaEl: ['answered_at', instante], recibida: ['created_at', instante, 'lee'] } },
   stock: { tabla: 'stock_items', campos: { id: ['id', id], pieza: ['part', txt], modelos: ['models', lista], cantidad: ['quantity', num], minimo: ['min_quantity', num], ubicacion: ['location', txt], precio: ['price', num] } },
-  reposiciones: { tabla: 'stock_orders', campos: { id: ['id', id], stockId: ['stock_item_id', id], cantidad: ['quantity', num], proveedor: ['supplier', txt], eta: ['eta', dia], estado: ['status', txt], quien: ['ordered_by', txt], recibido: ['received_at', instante], pedido: ['created_at', instante, 'lee'] } },
+  reposiciones: { tabla: 'stock_orders', campos: { id: ['id', id], stockId: ['stock_item_id', id], cantidad: ['quantity', num], proveedor: ['supplier', txt], eta: ['eta', dia], estado: ['status', txt], quien: ['ordered_by', txt], recibido: ['received_at', instante], pedido: ['created_at', instante, 'lee'],
+    casoId: ['case_number', id], lineaId: ['line_id', txt], guia: ['waybill', txt], transportista: ['carrier', txt], despachado: ['dispatched_at', instante] } },
+  /* Consultas entre técnicos: la firma la pone la base */
+  consultasTec: { tabla: 'tech_questions', campos: { id: ['id', id], casoId: ['case_number', id], modelo: ['equipment_model', txt], pieza: ['piece', txt], texto: ['body', txt], resuelta: ['solved', si],
+    quien: ['author_name', txt, 'lee'], quienId: ['author_id', id, 'lee'], fecha: ['created_at', instante, 'lee'] } },
+  respuestasTec: { tabla: 'tech_answers', campos: { id: ['id', id], consultaId: ['question_id', id], texto: ['body', txt], quien: ['author_name', txt, 'lee'], quienId: ['author_id', id, 'lee'], fecha: ['created_at', instante, 'lee'] } },
   auditoria: { tabla: 'audit_logs', campos: { id: ['id', txt], fecha: ['occurred_at', instante, 'lee'], quien: ['user_name', txt, 'lee'], rol: ['user_role', txt, 'lee'], accion: ['action', txt, 'lee'], detalle: ['detail', txt, 'lee'], casoId: ['case_number', tal, 'lee'], clienteId: ['client_id', tal, 'lee'], equipoId: ['equipment_id', tal, 'lee'] } },
 };
 const CASO: Mapa = { numero: ['number', txt], tipo: ['type', txt], estado: ['status', txt], prioridad: ['urgency', txt], canal: ['channel', txt], fueraDeHorario: ['off_hours', si], clienteId: ['client_id', id], contactoId: ['contact_id', id], equipoId: ['equipment_id', id],
   razonId: ['billing_entity_id', id], coordinadorId: ['coordinator_id', id], tecnicoId: ['technician_id', id], origenId: ['origin_case', id], subtipo: ['subtype', txt], estadoEquipo: ['equipment_state', txt], pieza: ['piece', txt], descripcion: ['description', txt], items: ['items', lista],
   contactoHorario: ['contact_schedule', tal], cobertura: ['coverage', txt], turno: ['scheduled_at', instante], avisoCliente: ['client_notice', tal], posponerHasta: ['reminder_at', instante], ultimoRecordatorio: ['last_reminder_at', instante], primeraVez: ['first_time_fix', tal], resolucion: ['resolution', txt],
   cerrado: ['closed_at', instante], creado: ['created_at', instante, 'lee'], creadoPor: ['created_by_name', txt, 'lee'], actividad: ['last_activity_at', instante, 'lee'] };
-const FABRICA: Mapa = { derivado: ['factory_referred_at', instante], descripcion: ['factory_description', txt], resolucion: ['factory_resolution', tal], respuesta: ['factory_response', txt], respondido: ['factory_responded_at', instante] };
+const FABRICA: Mapa = { derivado: ['factory_referred_at', instante], descripcion: ['factory_description', txt], resolucion: ['factory_resolution', tal], respuesta: ['factory_response', txt], respondido: ['factory_responded_at', instante], reclamo: ['factory_claim', txt] };
 const ENVIO: Mapa = { pedido: ['order_number', txt], guia: ['waybill', txt], transportista: ['carrier', txt], origen: ['shipping_origin', txt], despachado: ['dispatched_at', instante], eta: ['eta', dia], recibido: ['received_at', instante] };
 const COSTOS: Mapa = { costo: ['cost', num], precio: ['price', num] };
 
@@ -71,7 +76,7 @@ const escribirTaller = (t: Fila | null | undefined) => {
   void borrador;
   return { ...resto, vigente: presupuesto ? presupuesto.version : null };
 };
-export const leerAdjunto = (a: Fila): Fila => ({ id: a.id, nombre: a.name, tipo: a.kind, tamano: Number(a.size_bytes ?? 0), quien: a.author_name ?? '', rol: a.author_role ?? '', fecha: instante[0](a.created_at), cliente: !!a.visible_to_client, fabrica: !!a.visible_to_factory, url: `/api/archivos/${a.id}` });
+export const leerAdjunto = (a: Fila): Fila => ({ id: a.id, nombre: a.name, tipo: a.kind, tamano: Number(a.size_bytes ?? 0), quien: a.author_name ?? '', rol: a.author_role ?? '', fecha: instante[0](a.created_at), cliente: !!a.visible_to_client, fabrica: !!a.visible_to_factory, etapa: a.stage ?? '', url: `/api/archivos/${a.id}` });
 const leerMensaje = (m: Fila): Fila => ({ id: m.id, canal: m.channel, autor: m.author_name, rol: m.author_role, fecha: instante[0](m.created_at), texto: m.body, ...(m.via === 'whatsapp' ? { via: 'whatsapp' } : {}), ...(m.contact_id ? { contactoId: m.contact_id } : {}), ...(m.off_hours ? { fueraDeHorario: true } : {}) });
 
 export function leerCaso(f: Fila, hijos: { eventos?: Fila[]; mensajes?: Fila[]; adjuntos?: Fila[]; observaciones?: Fila[] } = {}): Fila {
@@ -112,7 +117,10 @@ export function armarFabrica(f: Fila): Db {
       mensajes: (me.get(c.case_number) ?? []).map(m => ({ id: m.id, fecha: instante[0](m.created_at), texto: m.body, autor: m.author, rol: m.author === 'HanColor' ? 'Fábrica' : 'Coordinación' })) };
   });
   const comunicaciones = (f.factory_mails ?? []).map((w: Fila) => ({ id: w.id, canal: 'mail', para: 'fabrica', asunto: w.subject, cuerpo: w.body, casoId: w.case_number, fecha: instante[0](w.created_at), leido: !!w.is_read, quien: 'Ricser', estado: 'enviado' }));
-  return { ...dbVacia(), reclamos, comunicaciones };
+  /* Pedidos de repuestos a HanColor: pieza, modelos y cantidad. Ni precios ni el caso que lo originó */
+  const pedidos = (f.factory_orders ?? []).map((o: Fila) => ({ id: o.id, pieza: o.part, modelos: o.models ?? [], cantidad: Number(o.quantity ?? 0), estado: o.status, eta: o.eta ?? '', guia: o.waybill ?? '', transportista: o.carrier ?? '',
+    despachado: instante[0](o.dispatched_at), recibido: instante[0](o.received_at), pedido: instante[0](o.created_at) }));
+  return { ...dbVacia(), reclamos, comunicaciones, pedidos };
 }
 
 /* ---------- Del portal a la base ---------- */
@@ -123,12 +131,12 @@ const escribirHijos = (c: Fila) => ({
   case_events: (c.hitos ?? []).map((h: Fila) => ({ case_number: c.id, status: h.estado, actor_name: h.quien, actor_role: h.rol, occurred_at: instante[1](h.fecha) })),
   case_messages: (c.mensajes ?? []).map((m: Fila) => ({ id: m.id, case_number: c.id, channel: m.canal, via: m.via ?? 'portal', author_name: m.autor, author_role: m.rol, contact_id: m.contactoId || null, off_hours: !!m.fueraDeHorario, body: m.texto, created_at: instante[1](m.fecha) })),
   case_observations: (c.observaciones ?? []).map((o: Fila) => ({ case_number: c.id, author_name: o.quien, body: o.texto, created_at: instante[1](o.fecha) })),
-  case_attachments: (c.adjuntos ?? []).map((a: Fila) => ({ id: a.id, case_number: c.id, name: a.nombre, kind: a.tipo, mime_type: a.mime ?? '', size_bytes: a.tamano ?? 0, storage_path: a.ruta ?? '', author_name: a.quien, author_role: a.rol, visible_to_client: !!a.cliente, visible_to_factory: !!a.fabrica, created_at: instante[1](a.fecha) })),
+  case_attachments: (c.adjuntos ?? []).map((a: Fila) => ({ id: a.id, case_number: c.id, name: a.nombre, kind: a.tipo, mime_type: a.mime ?? '', size_bytes: a.tamano ?? 0, storage_path: a.ruta ?? '', author_name: a.quien, author_role: a.rol, visible_to_client: !!a.cliente, visible_to_factory: !!a.fabrica, stage: a.etapa || null, created_at: instante[1](a.fecha) })),
 });
 
 /* Orden de alta: primero lo que otros necesitan para existir */
-const ORDEN = ['clients', 'client_contacts', 'client_billing_entities', 'equipments', 'cases', 'case_events', 'case_messages', 'case_observations', 'case_attachments', 'equipment_charges', 'communications', 'notifications', 'after_hours_inquiries', 'stock_items', 'stock_orders'];
-const SE_GUARDAN = ['clientes', 'contactos', 'razones', 'equipos', 'cobros', 'comunicaciones', 'novedades', 'consultas', 'stock', 'reposiciones'];
+const ORDEN = ['clients', 'client_contacts', 'client_billing_entities', 'equipments', 'cases', 'case_events', 'case_messages', 'case_observations', 'case_attachments', 'equipment_charges', 'communications', 'notifications', 'after_hours_inquiries', 'stock_items', 'stock_orders', 'tech_questions', 'tech_answers'];
+const SE_GUARDAN = ['clientes', 'contactos', 'razones', 'equipos', 'cobros', 'comunicaciones', 'novedades', 'consultas', 'stock', 'reposiciones', 'consultasTec', 'respuestasTec'];
 
 type Foto = { filas: Map<string, Fila>; contadores: Fila };
 const igual = (a: any, b: any) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

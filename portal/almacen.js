@@ -9,14 +9,14 @@ const db = dbVacia();
 const reglas = crearReglas(db, { sitio: typeof location === 'undefined' ? '' : location.origin });
 export const Sesion = {};
 
-const LISTAS = ['usuarios', 'clientes', 'contactos', 'razones', 'equipos', 'casos', 'cobros', 'consultas', 'comunicaciones', 'novedades', 'stock', 'reposiciones', 'auditoria'];
+const LISTAS = ['usuarios', 'clientes', 'contactos', 'razones', 'equipos', 'casos', 'cobros', 'consultas', 'comunicaciones', 'novedades', 'stock', 'reposiciones', 'consultasTec', 'respuestasTec', 'auditoria'];
 let cursor = 0;
 /* Presupuestos que se están escribiendo y todavía no se guardaron: lo que llega del servidor no los pisa */
 const sinGuardar = new Map();
 
 const mezclar = (viejos, nuevos) => { const m = new Map(viejos.map(x => [x.id, x])); nuevos.forEach(x => m.set(x.id, x)); return [...m.values()]; };
 function recibir({ completo, datos, cursor: hasta }) {
-  if (completo) { LISTAS.forEach(k => { db[k] = datos[k] || []; }); db.reclamos = datos.reclamos; }
+  if (completo) { LISTAS.forEach(k => { db[k] = datos[k] || []; }); db.reclamos = datos.reclamos; db.pedidos = datos.pedidos; }
   else LISTAS.forEach(k => { if (datos[k] && datos[k].length) db[k] = mezclar(db[k], datos[k]); });
   sinGuardar.forEach((borrador, id) => { const c = reglas.caso(id); if (c && c.taller) c.taller.borrador = borrador; });
   if (hasta) cursor = hasta;
@@ -82,11 +82,14 @@ const accion = nombre => async (...args) => {
   return j.resultado || {};
 };
 /* Las mismas que autoriza servidor/permisos.ts */
-const ACCIONES = ['crearCaso', 'mensaje', 'adjuntar', 'compartir', 'derivar', 'responderFabrica', 'despachar', 'registrarLlegada', 'asignarVisita', 'agendarRemoto', 'avanzar', 'cambiarPrioridad', 'llegarASitio', 'cargarInforme', 'pedirPieza', 'cerrar', 'guardarCostos', 'registrarCobro', 'posponer',
-  'registrarWhatsApp', 'avisoGrupo', 'enviarProgramado', 'recordarPorMail', 'leerAvisos', 'registrarConsulta', 'atenderConsulta', 'reintentarMail',
-  'hacerPrincipal', 'facturarCaso', 'facturarEquipo', 'agregarRazon', 'clasificar', 'asignarCoordinador', 'actualizarEquipo', 'agregarCodigo', 'agregarContacto', 'crearCliente', 'agregarEquipo', 'importar', 'unificarPieza',
-  'iniciarTaller', 'repararTaller', 'retomarTaller', 'probarTaller', 'terminarTaller', 'cambiarPromesa', 'ubicarTaller', 'asignarTaller', 'notaTaller', 'entregarTaller', 'sumarRepuesto', 'reservarRepuesto', 'reservarTodo', 'pedirRepuestoTaller', 'recibirRepuestoTaller', 'liberarRepuesto', 'responderPresupuesto', 'anotarReparacion',
-  'agregarStock', 'ajustarStock', 'reponerStock', 'llegoReposicion'];
+const ACCIONES = ['crearCaso', 'mensaje', 'adjuntar', 'compartir', 'derivar', 'responderFabrica', 'despachar', 'registrarLlegada', 'asignarVisita', 'agendarRemoto', 'avanzar',
+  'cambiarPrioridad', 'llegarASitio', 'cargarInforme', 'cerrar', 'guardarCostos', 'registrarCobro', 'posponer', 'registrarWhatsApp', 'avisoGrupo', 'enviarProgramado',
+  'recordarPorMail', 'leerAvisos', 'registrarConsulta', 'atenderConsulta', 'reintentarMail', 'hacerPrincipal', 'facturarCaso', 'facturarEquipo', 'agregarRazon',
+  'clasificar', 'asignarCoordinador', 'actualizarEquipo', 'agregarCodigo', 'agregarContacto', 'crearCliente', 'agregarEquipo', 'importar', 'unificarPieza',
+  'iniciarTaller', 'repararTaller', 'retomarTaller', 'probarTaller', 'terminarTaller', 'cambiarPromesa', 'ubicarTaller', 'asignarTaller', 'notaTaller', 'entregarTaller',
+  'sumarRepuesto', 'reservarRepuesto', 'reservarTodo', 'pedirRepuestoTaller', 'recibirRepuestoTaller', 'liberarRepuesto', 'responderPresupuesto', 'anotarReparacion',
+  'agregarStock', 'ajustarStock', 'reponerStock', 'llegoReposicion', 'cargarFotos', 'cerrarCasoTecnico', 'reportarGarantia', 'reasignarTecnico', 'cargarReclamo',
+  'abrirConsultaTec', 'responderConsultaTec', 'resolverConsultaTec', 'pedirAHanColor', 'despacharPedido'];
 const remotas = Object.fromEntries(ACCIONES.map(n => [n, accion(n)]));
 
 /* ---------- Presupuesto: se escribe acá y se guarda solo cada tanto ---------- */

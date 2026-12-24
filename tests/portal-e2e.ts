@@ -25,6 +25,12 @@ const quieta = async (p: Page) => { await p.waitForFunction(() => !document.quer
 const foto = async (p: Page, n: string, entera = false) => { if (SHOTS) await p.screenshot({ path: join(SHOTS, `${n}.png`), fullPage: entera }); };
 const texto = (p: Page) => p.locator('#vista').innerText();
 const errorEn = async (p: Page, donde: string) => { await hasta(async () => (await p.locator(`${donde} [data-error]`).first().innerText()).length > 0, 4000); return p.locator(`${donde} [data-error]`).first().innerText(); };
+/* Lo elegido y todavía sin subir: qué dice la pantalla y el ancho real de cada miniatura (0 si no se dibujó) */
+const previa = async (p: Page, clave: string) => {
+  const zona = p.locator(`#arch-${clave}`), fotos = zona.locator('img');
+  await hasta(async () => await fotos.count() > 0 && fotos.evaluateAll(l => l.every(x => (x as HTMLImageElement).naturalWidth > 0)), 4000);
+  return { dice: await zona.innerText(), anchos: await fotos.evaluateAll(l => l.map(x => (x as HTMLImageElement).naturalWidth)) };
+};
 const enDias = (d: number, h = '10:00') => `${U.iso(new Date(Date.now() + d * 864e5)).slice(0, 10)}T${h}`;
 
 const elegir = async (p: Page, s: string, t: string) => { const v = await p.locator(s).first().evaluate((x, t) => [...(x as HTMLSelectElement).options].find(o => o.text.includes(t))?.value, t); await p.locator(s).first().selectOption(v ?? `no hay "${t}"`); };
@@ -122,7 +128,7 @@ const PARTES: [string, () => Promise<void>][] = [
   await p.fill('#q-pub', c.number); await p.click('.entrada-seguir .btn-p');
   await p.waitForURL(`**/seguimiento/${c.number}`);
   const t = await p.locator('.entrada-res').innerText();
-  ok(['Aceptado', 'Despacho', 'Recorrido hasta tu equipo'].every(x => t.includes(x)) && /Etapa\s+[12] de 3/i.test(t), 'tres pasos: aceptado, despacho y recorrido hasta el equipo', t);
+  ok(['Aceptado', 'Despacho', 'Recorrido hasta tu equipo'].every(x => t.includes(x)) && /Etapa\s+[123] de 3/i.test(t), 'tres pasos: aceptado, despacho y recorrido hasta el equipo', t);
   const html = await p.content();
   ok(!/Gráfica|Paula|Javier|Batán|Ruta 88|PS4-25|HanColor rech|fábrica|garantía|aduana|Ezeiza/i.test(html.replace(/Equipos HanColor|exclusivos de HanColor/g, '')), 'la página no trae datos del cliente ni de la fábrica');
   await foto(p, '10-seguimiento');
@@ -152,6 +158,10 @@ const PARTES: [string, () => Promise<void>][] = [
   await p.click('form[data-form="pedidoCliente"] button.btn-p');
   ok((await errorEn(p, 'form[data-form="pedidoCliente"]')).includes('foto'), 'sin foto no se puede pedir');
   await p.locator('input[data-archivos="cli_repuesto_foto"]').last().setInputFiles({ name: 'IMG_2034 Gráfica.jpg', mimeType: 'image/jpeg', buffer: await jpgConGps(p) });
+  const elegida = await previa(p, 'cli_repuesto_foto');
+  ok(elegida.anchos.join() === '900' && elegida.dice.includes('1 archivo elegido, todavía sin subir'), 've la foto que eligió antes de mandarla', elegida);
+  ok(await p.locator('form[data-form="pedidoCliente"] [data-error]').innerText() === '', 'y el aviso de que falta la foto se va');
+  await foto(p, '21-foto-elegida', true);
   await p.click('form[data-form="pedidoCliente"] button.btn-p');
   await p.waitForURL('**/clientes/listo/**');
   const n = p.url().split('/').pop()!, c = await fila('select * from cases where number = $1', [n]), a = await fila('select * from case_attachments where case_number = $1', [n]);
@@ -416,15 +426,44 @@ const PARTES: [string, () => Promise<void>][] = [
   await quieta(p);
   await p.fill('form[data-form="informe"] textarea', 'Correa de eje X cortada. Se necesita reemplazo.');
   await p.locator(`input[data-archivos="inf_${c.number}"]`).last().setInputFiles([{ name: 'correa.jpg', mimeType: 'image/jpeg', buffer: await jpgConGps(p) }, { name: 'informe.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') }]);
+  const dos = await previa(p, `inf_${c.number}`);
+  ok(dos.anchos.join() === '900' && dos.dice.includes('2 archivos elegidos') && dos.dice.includes('PDF'), 've la foto y el PDF que eligió antes de guardarlos', dos);
   await p.locator('form[data-form="informe"] button[value="guardar"]').click();
   ok(await hasta(async () => (await fila('select count(*)::int n from case_attachments where case_number = $1', [c.number])).n === 2), 'guarda el avance con foto y PDF');
   ok((await fila('select author_name from case_observations where case_number = $1', [c.number])).author_name === 'Cristian', 'firmado por él');
+  /* Registro gráfico: cómo encontró el equipo */
+  await quieta(p); await p.locator(`input[data-archivos="antes_${c.number}"]`).last().setInputFiles([{ name: 'antes.jpg', mimeType: 'image/jpeg', buffer: await jpgConGps(p) }, { name: 'IMG_1.heic', mimeType: 'image/heic', buffer: Buffer.from('no se puede abrir') }]);
+  const antes = p.locator(`#arch-antes_${c.number}`);
+  ok(await hasta(async () => (await antes.innerText()).includes('Sin vista previa')) && (await previa(p, `antes_${c.number}`)).anchos.join() === '900', 'si una foto no se puede mostrar lo dice, y las demás se ven', await antes.innerText());
+  await p.locator('#registro').scrollIntoViewIfNeeded(); await foto(p, '51-fotos-elegidas');
+  await antes.getByRole('button', { name: 'Quitar IMG_1.heic' }).click();
+  ok(await antes.locator('li').count() === 1 && (await antes.innerText()).includes('antes.jpg'), 'puede quitar una y dejar las otras');
+  await p.locator('form[data-form="fotos"][data-etapa="antes"] button.btn-sm').click();
+  ok(await hasta(() => fila(`select 1 from case_attachments where case_number = $1 and stage = 'antes' and not visible_to_client and not visible_to_factory`, [c.number])), 'carga la foto del estado inicial, solo para Ricser');
+  ok(await hasta(async () => await antes.count() === 1 && await antes.locator('li').count() === 0) && await p.locator('.etapa').first().locator('button.adj-v img').count() === 1, 'y pasa de elegida a guardada');
+  /* Reporte de garantía: nace derivado y lo ven a la vez Coordinación y HanColor */
   await quieta(p); await p.locator('[data-accion="abrirPieza"]').first().click();
-  await p.selectOption('form[data-form="pieza"] select[name="pieza"]', 'Motor de carro'); await p.fill('form[data-form="pieza"] textarea', 'Motor con juego en el eje.'); await p.locator('form[data-form="pieza"] button.btn-p').click();
+  await p.selectOption('form[data-form="garantia"] select[name="pieza"]', 'Motor de carro'); await p.fill('form[data-form="garantia"] input[name="motivo"]', 'Falla a los pocos meses de instalado');
+  await p.fill('form[data-form="garantia"] textarea[name="falla"]', 'Motor con juego en el eje.');
+  await p.locator(`input[data-archivos="gt_${c.number}"]`).last().setInputFiles({ name: 'motor.jpg', mimeType: 'image/jpeg', buffer: await jpgConGps(p) });
+  await p.locator('form[data-form="garantia"] button.btn-p').click();
   const z = await hasta(() => fila('select * from cases where origin_case = $1', [c.number]));
-  ok(z && z.channel === 'tecnico' && z.type === 'repuesto' && z.equipment_id === c.equipment_id, 'pide una pieza por garantía desde la visita', z && z.number);
-  await quieta(p); await p.locator('form[data-form="informe"] label:has(input[value="con-fallas"])').click(); await p.fill('form[data-form="informe"] textarea', 'Queda andando a media velocidad.'); await p.locator('form[data-form="informe"] button[value="finalizar"]').click();
-  ok(await hasta(async () => (await fila('select status from cases where number = $1', [c.number])).status === 'informada'), 'finaliza la visita');
+  ok(z && z.channel === 'tecnico' && z.type === 'repuesto' && z.equipment_id === c.equipment_id && z.status === 'fabrica' && z.factory_referred_at && z.coverage === 'garantia', 'el reporte de garantía nace derivado a HanColor', z && [z.number, z.status]);
+  ok(await hasta(() => fila(`select 1 from case_attachments where case_number = $1 and visible_to_factory`, [z.number])) && await fila(`select 1 from communications where case_number = $1 and audience = 'fabrica' and channel = 'mail'`, [z.number]), 'con la foto para HanColor y su aviso por mail');
+  ok(await fila(`select 1 from notifications where case_number = $1 and body like '%Cristian reportó una garantía%'`, [z.number]), 'y a Coordinación le llega el aviso');
+  /* Cierre del caso: resumen antes de confirmar, y no se archiva */
+  await quieta(p); await p.locator('form[data-form="informe"] label:has(input[value="con-fallas"])').click(); await p.fill('form[data-form="informe"] textarea', 'Queda andando a media velocidad.');
+  /* Una foto elegida y sin guardar se perdería al cerrar */
+  await p.locator(`input[data-archivos="despues_${c.number}"]`).last().setInputFiles({ name: 'despues.jpg', mimeType: 'image/jpeg', buffer: await jpgConGps(p) });
+  await p.locator('form[data-form="informe"] button[value="cerrar"]').click();
+  ok((await errorEn(p, 'form[data-form="informe"]')).includes('todavía no las guardaste') && await p.locator('#modal[open]').count() === 0, 'no lo deja cerrar con fotos elegidas y sin guardar');
+  await p.locator(`#arch-despues_${c.number}`).getByRole('button', { name: 'Quitar despues.jpg' }).click();
+  await p.locator('form[data-form="informe"] button[value="cerrar"]').click();
+  await p.waitForSelector('#modal form[data-form="cerrarConfirmado"]');
+  const resumen = await p.locator('#modal').innerText();
+  ok(resumen.includes('Queda andando a media velocidad.') && resumen.includes('No cargaste fotos del estado final'), 'antes de cerrar muestra el resumen y avisa si faltan las fotos finales', resumen.slice(0, 300));
+  await p.locator('#modal button.btn-p').click();
+  ok(await hasta(async () => (await fila('select status from cases where number = $1', [c.number])).status === 'informada'), 'cierra el caso sin archivarlo');
   ok((await fila('select operational_status s from equipments where id = $1', [c.equipment_id])).s === 'con-fallas', 'y actualiza el estado del equipo');
   ok((await pedir(p, '/api/accion', { accion: 'llegarASitio', args: [(await fila(`select c.number from cases c join profiles p on p.id = c.technician_id where p.full_name = 'Ian' and c.status = 'asignada' limit 1`)).number, null] })).estado === 404, 'la visita de otro técnico no existe para él');
   ok(!errores.length, 'sin errores', errores);
@@ -524,6 +563,107 @@ const PARTES: [string, () => Promise<void>][] = [
   ok((await pedir(l.p, '/api/accion', { accion: 'notaTaller', args: [c.number, 'x', null] })).estado === 404, 'ni anotar por la API');
   ok(![r, t, l].some(v => v.errores.length), 'sin errores', [r, t, l].flatMap(v => v.errores));
   await r.ctx.close(); await t.ctx.close(); await l.ctx.close();
+}],
+
+['Coordinación: filtros, reasignar y devolución', async () => {
+  const m = await entrar('matias'), est = await fila(`select id from clients where name = 'Estampados Litoral'`);
+  await ir(m.p, '/coordinacion/casos');
+  await m.p.selectOption('select[data-k="cliente"]', est.id); await m.p.waitForTimeout(150);
+  const filas1 = await m.p.locator('#res-casos tbody tr').allInnerTexts();
+  ok(filas1.length > 0 && filas1.every(x => x.includes('Estampados Litoral')), 'filtra por cliente', filas1.length);
+  await m.p.selectOption('select[data-k="cliente"]', ''); await m.p.locator('input[data-cambio="filtroTaller"]').check(); await m.p.waitForTimeout(150);
+  const enTaller = (await fila(`select count(*)::int n from cases where type = 'taller' and status in ('ingresado', 'diagnostico', 'presupuesto', 'repuesto', 'reparacion', 'prueba', 'listo')`)).n;
+  await foto(m.p, '60-casos-filtros');
+  ok(await m.p.locator('#res-casos tbody tr').count() === enTaller, 'solo los equipos que están en el taller', [await m.p.locator('#res-casos tbody tr').count(), enTaller]);
+  /* Reasignar una visita y que quede en el historial */
+  const v = await fila(`select c.number from cases c join profiles p on p.id = c.technician_id where c.type = 'visita' and c.status = 'asignada' and p.full_name = 'Ian' limit 1`);
+  await ir(m.p, `/coordinacion/casos/${v.number}`);
+  await elegir(m.p, 'form[data-form="reasignar"] select[name="tecnico"]', 'Mariano'); await m.p.locator('form[data-form="reasignar"] button').click();
+  ok(await hasta(async () => (await fila('select p.full_name from cases c join profiles p on p.id = c.technician_id where c.number = $1', [v.number])).full_name === 'Mariano'), 'reasigna la visita');
+  ok(await hasta(() => fila(`select 1 from audit_logs where action = 'Reasignó el técnico' and detail = 'Ian → Mariano' and case_number = $1 and user_name = 'Matías'`, [v.number])), 'y queda quién estaba, quién la toma, cuándo y quién la cambió');
+  /* Mariano la cierra desde el celular, con fotos */
+  const t = await entrar('mariano', '/', 390, 844);
+  await t.p.locator(`a.visita[href$="${v.number}"]`).click(); await t.p.waitForURL(`**/tecnicos/visita/${v.number}`);
+  await t.p.locator('[data-accion="llegue"]').click(); await hasta(async () => (await fila('select status from cases where number = $1', [v.number])).status === 'en_sitio'); await quieta(t.p);
+  for (const etapa of ['antes', 'despues']) {
+    await t.p.locator(`input[data-archivos="${etapa}_${v.number}"]`).last().setInputFiles({ name: `${etapa}.jpg`, mimeType: 'image/jpeg', buffer: await jpgConGps(t.p) });
+    await t.p.locator(`form[data-form="fotos"][data-etapa="${etapa}"] button.btn-sm`).click();
+    await hasta(() => fila('select 1 from case_attachments where case_number = $1 and stage = $2', [v.number, etapa])); await quieta(t.p);
+  }
+  await t.p.locator('form[data-form="informe"] label:has(input[value="operativo"])').click(); await t.p.fill('form[data-form="informe"] textarea', 'Limpieza general y test de boquillas correcto.');
+  await t.p.locator('form[data-form="informe"] button[value="cerrar"]').click(); await t.p.waitForSelector('#modal form[data-form="cerrarConfirmado"]');
+  await foto(t.p, '61-cierre-tecnico');
+  ok(!(await t.p.locator('#modal').innerText()).includes('No cargaste fotos'), 'con las fotos finales no avisa nada');
+  await t.p.locator('#modal button.btn-p').click();
+  ok(await hasta(async () => (await fila('select status from cases where number = $1', [v.number])).status === 'informada'), 'el técnico cierra el caso');
+  /* Coordinación ve el cierre técnico y las fotos, hace la devolución y archiva */
+  await m.p.reload(); await m.p.waitForSelector('.salir');
+  ok(await hasta(async () => { const x = await texto(m.p); return x.includes('Cierre técnico') && x.includes('Registro gráfico'); }), 'Coordinación ve el cierre técnico y el registro gráfico');
+  await foto(m.p, '62-devolucion', true);
+  ok(await m.p.locator('.registro-grafico .adj-v').count() >= 2, 'con las fotos de antes y después');
+  await m.p.locator('.d-lado [data-accion="modalCerrar"]').first().click(); await m.p.fill('#modal textarea[name="resolucion"]', 'Hicimos el mantenimiento: el equipo quedó andando bien.'); await m.p.click('#modal button.btn-p');
+  ok(await hasta(async () => { const x = await fila('select status, resolution from cases where number = $1', [v.number]); return x.status === 'cerrado' && x.resolution.startsWith('Hicimos el mantenimiento'); }), 'escribe la devolución para el cliente y archiva');
+  ok(![m, t].some(x => x.errores.length), 'sin errores', [m, t].flatMap(x => x.errores));
+  await m.ctx.close(); await t.ctx.close();
+}],
+
+['Garantía con número de HanColor, pedidos a HanColor y consultas', async () => {
+  /* El número de caso de garantía que da HanColor, para avisarle al cliente */
+  const tc = await entrar('cristian'), visita = await fila(`select c.number from cases c join profiles p on p.id = c.technician_id where c.type = 'visita' and c.status in ('asignada', 'en_sitio', 'informada') and p.full_name = 'Cristian' limit 1`);
+  const rg = await pedir(tc.p, '/api/accion', { accion: 'reportarGarantia', args: [visita.number, { pieza: 'Damper', motivo: 'Pierde tinta', falla: 'Damper con pérdida en la unión.', archivos: [] }, null] });
+  const rep = rg.j && rg.j.resultado && rg.j.resultado.caso;
+  ok(rep && (await fila('select status from cases where number = $1', [rep.numero])).status === 'fabrica', 'el técnico reporta la garantía', rg);
+  const h = await entrar('hancolor');
+  ok(await hasta(async () => (await texto(h.p)).includes(rep.numero)), 'HanColor la ve en su lista sin que Coordinación la derive');
+  const m = await entrar('matias');
+  await ir(m.p, `/coordinacion/casos/${rep.numero}`);
+  await m.p.fill('form[data-form="reclamo"] input[name="reclamo"]', 'HC-RMA-7781'); await m.p.locator('form[data-form="reclamo"] button').click();
+  ok(await hasta(async () => (await fila('select factory_claim from cases where number = $1', [rep.numero])).factory_claim === 'HC-RMA-7781'), 'Coordinación carga el número de garantía de HanColor');
+  await foto(m.p, '63-garantia-numero', true);
+  await m.p.locator('button:has-text("Avisarle al cliente el número")').click(); await m.p.waitForSelector('#wa-texto');
+  ok((await m.p.inputValue('#wa-texto')).includes('HC-RMA-7781'), 'y el WhatsApp al cliente ya lo lleva');
+  await m.p.keyboard.press('Escape');
+  /* Pedido de un repuesto a HanColor desde una reparación */
+  const r = await entrar('rocio'), tal = await fila(`select number from cases where type = 'taller' and status in ('diagnostico', 'presupuesto', 'repuesto', 'reparacion', 'prueba') order by number limit 1`);
+  await ir(r.p, `/coordinacion/casos/${tal.number}`);
+  await r.p.fill('form[data-form="repSumar"] input[name="pieza"]', 'Rodillo de presión'); await r.p.locator('form[data-form="repSumar"] button').click();
+  const linea = await hasta(() => fila(`select x ->> 'id' as id from cases c, jsonb_array_elements(c.workshop -> 'repuestos') x where c.number = $1 and x ->> 'pieza' = 'Rodillo de presión'`, [tal.number]));
+  await quieta(r.p); await r.p.locator(`[data-accion="repPedir"][data-id="${linea.id}"]`).click();
+  await r.p.locator('#modal label:has(input[value="compra"])').click(); await r.p.locator('#modal button.btn-p').click();
+  const o = await hasta(() => fila(`select id, status from stock_orders where case_number = $1 and line_id = $2 and supplier = 'HanColor'`, [tal.number, linea.id]));
+  ok(o && o.status === 'pedido', 'Coordinación le pide el repuesto a HanColor desde la reparación');
+  ok(await hasta(() => fila(`select 1 from audit_logs where action = 'Pidió un repuesto a HanColor' and case_number = $1`, [tal.number])), 'y queda en el historial del caso');
+  await h.p.goto(`${e.url}/fabrica/pedidos`); await h.p.waitForSelector(`form[data-form="despachoPedido"][data-id="${o.id}"]`);
+  ok(!/USD|\$\s?\d|Estampados|Gráfica|CASO-\d/i.test(await texto(h.p)), 'HanColor ve el pedido sin precios, sin cliente y sin el caso', (await texto(h.p)).slice(0, 300));
+  await foto(h.p, '64-fabrica-pedidos', true);
+  await h.p.fill(`form[data-form="despachoPedido"][data-id="${o.id}"] input[name="guia"]`, 'AWB 999-1234'); await h.p.locator(`form[data-form="despachoPedido"][data-id="${o.id}"] button`).click();
+  ok(await hasta(async () => (await fila('select status, waybill from stock_orders where id = $1', [o.id])).waybill === 'AWB 999-1234'), 'HanColor lo despacha con la guía');
+  await r.p.goto(`${e.url}/coordinacion/taller/repuestos`); await r.p.waitForSelector('.salir');
+  ok(await hasta(async () => (await texto(r.p)).includes('AWB 999-1234')), 'Ricser ve la guía en el depósito');
+  await r.p.locator(`[data-accion="stockLlego"][data-id="${o.id}"]`).click();
+  ok(await hasta(async () => (await fila(`select x ->> 'estado' as e from cases c, jsonb_array_elements(c.workshop -> 'repuestos') x where c.number = $1 and x ->> 'id' = $2`, [tal.number, linea.id])).e === 'llego'), 'cuando llega, queda para esa reparación');
+  /* Consultas entre técnicos */
+  await tc.p.goto(`${e.url}/tecnicos/consultas?caso=${encodeURIComponent(visita.number)}`); await tc.p.waitForSelector('form[data-form="consultaNueva"]');
+  await tc.p.fill('form[data-form="consultaNueva"] textarea', '¿Alguien vio que el carro haga ruido después de cambiar la correa?'); await tc.p.locator('form[data-form="consultaNueva"] button').click();
+  const q = await hasta(() => fila(`select id, case_number, equipment_model, author_name from tech_questions where body like '¿Alguien vio que el carro%'`));
+  ok(q && q.case_number === visita.number && q.equipment_model && q.author_name === 'Cristian', 'el técnico comparte el caso que está estudiando');
+  const ian = await entrar('ian', '/tecnicos/consultas', 390, 844);
+  ok((await texto(ian.p)).includes('¿Alguien vio que el carro') && !(await texto(ian.p)).includes('Gráfica Del Plata'), 'otro técnico la ve, sin datos del cliente');
+  const tarjeta = ian.p.locator(`a.consulta[href="/tecnicos/consultas/${q.id}"]`), estilo = await tarjeta.evaluate(x => { const s = getComputedStyle(x); return [s.textDecorationLine, s.borderTopWidth]; });
+  ok(estilo.join() === 'none,1px' && /Abierta/.test(await tarjeta.innerText()) && /Sin respuestas/.test(await tarjeta.innerText()), 'cada consulta es una tarjeta con su estado', [estilo, await tarjeta.innerText()]);
+  await foto(ian.p, '65a-consultas', true);
+  await ian.p.locator(`a[href="/tecnicos/consultas/${q.id}"]`).click(); await ian.p.waitForSelector('form[data-form="consultaResponder"]');
+  await ian.p.fill('form[data-form="consultaResponder"] textarea', 'Revisá la tensión de la correa nueva.'); await ian.p.locator('form[data-form="consultaResponder"] button').click();
+  ok(await hasta(() => fila(`select 1 from tech_answers where question_id = $1 and author_name = 'Ian'`, [q.id])), 'y le responde');
+  ok(await hasta(async () => (await ian.p.locator('.respuestas .hilo').innerText()).includes('Revisá la tensión')), 'y la respuesta se lee en la conversación');
+  await foto(ian.p, '65-consulta', true);
+  await ir(ian.p, '/tecnicos/consultas'); ok(/1 respuesta/.test(await tarjeta.innerText()), 'la tarjeta cuenta las respuestas', await tarjeta.innerText());
+  await tc.p.goto(`${e.url}/tecnicos/consultas/${q.id}`); await tc.p.waitForSelector('[data-accion="consultaResuelta"]'); await tc.p.locator('[data-accion="consultaResuelta"]').click();
+  ok(await hasta(async () => (await fila('select solved from tech_questions where id = $1', [q.id])).solved), 'quien preguntó la marca como resuelta');
+  const cli = await entrar('paula');
+  await cli.p.goto(`${e.url}/tecnicos/consultas`); ok(new URL(cli.p.url()).pathname === '/clientes', 'un cliente no puede entrar a las consultas');
+  ok(![tc, h, m, r, ian, cli].some(x => x.errores.length), 'sin errores', [tc, h, m, r, ian, cli].flatMap(x => x.errores));
+  for (const x of [tc, h, m, r, ian, cli]) await x.ctx.close();
 }],
 
 ['Importar el Excel de Nexa', async () => {

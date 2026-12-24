@@ -15,7 +15,9 @@ npm test
   ni borre directo, lo que ve cada rol, el historial, los informes del Administrador General y que la carga inicial cree solo al equipo.
 - **`portal-e2e.ts`**: el portal compilado en Chrome, con un Supabase simulado (`tests/local/`). Entrada y roles, Coordinación,
   taller, HanColor, técnico en el celular, clientes, Administrador General, Claude simulado, varias personas a la vez, la sesión
-  que se renueva sola y el portal recién cargado, sin clientes.
+  que se renueva sola y el portal recién cargado, sin clientes. También los filtros, la reasignación de técnicos, las fotos de
+  antes y después con su vista previa, el cierre técnico con la devolución y el archivo, los reportes de garantía, los pedidos
+  de repuestos a HanColor y las consultas entre técnicos.
 
 Las pruebas usan clientes y casos de ejemplo, todos ficticios, que el portal real no carga. Nunca salen a internet: Claude y el
 mail se simulan y los enlaces de WhatsApp no se abren.

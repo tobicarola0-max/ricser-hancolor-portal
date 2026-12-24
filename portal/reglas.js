@@ -7,7 +7,7 @@
 import { U } from './util.js';
 import { Catalogo } from './catalogo.js';
 
-export const dbVacia = () => ({ usuarios: [], clientes: [], contactos: [], razones: [], equipos: [], casos: [], cobros: [], consultas: [], comunicaciones: [], novedades: [], stock: [], reposiciones: [], auditoria: [], contadores: { caso: 0, pedido: 0, presupuesto: 0 } });
+export const dbVacia = () => ({ usuarios: [], clientes: [], contactos: [], razones: [], equipos: [], casos: [], cobros: [], consultas: [], comunicaciones: [], novedades: [], stock: [], reposiciones: [], consultasTec: [], respuestasTec: [], auditoria: [], contadores: { caso: 0, pedido: 0, presupuesto: 0 } });
 
 /* entorno.ahora: reloj (para cargar historia) · entorno.nuevoId · entorno.sitio: dirección pública del portal */
 export function crearReglas(db, entorno = {}) {
@@ -61,7 +61,7 @@ export function crearReglas(db, entorno = {}) {
   const ESTADOS = {
     repuesto: { nuevo: ['Recibido', 'acento'], revision: ['En revisión', 'info'], fabrica: ['En HanColor', 'aviso'], aprobado: ['Aprobada por HanColor', 'ok'], rechazado: ['Rechazada por HanColor', 'peligro'], despachado: ['Pieza despachada', 'info'], recibido: ['Pieza recibida', 'ok'], cerrado: ['Cerrado', 'neutro'] },
     remoto: { nuevo: ['Sin horario', 'acento'], agendado: ['Horario asignado', 'info'], realizado: ['Realizado', 'ok'], cerrado: ['Cerrado', 'neutro'] },
-    visita: { nuevo: ['Sin asignar', 'acento'], asignada: ['Asignada', 'info'], en_sitio: ['Técnico en sitio', 'aviso'], informada: ['Informe cargado', 'ok'], cerrado: ['Cerrado', 'neutro'] },
+    visita: { nuevo: ['Sin asignar', 'acento'], asignada: ['Asignada', 'info'], en_sitio: ['Técnico en sitio', 'aviso'], informada: ['Cierre técnico', 'ok'], cerrado: ['Cerrado', 'neutro'] },
     insumos: { nuevo: ['Recibido', 'acento'], preparacion: ['En preparación', 'info'], despachado: ['Despachado', 'info'], entregado: ['Entregado', 'ok'], cerrado: ['Cerrado', 'neutro'] },
     taller: { ingresado: ['Ingresado al taller', 'acento'], diagnostico: ['En diagnóstico', 'info'], presupuesto: ['Esperando aprobación', 'aviso'], repuesto: ['Esperando repuesto', 'aviso'], reparacion: ['En reparación', 'info'], prueba: ['En prueba', 'info'], listo: ['Listo para retirar', 'ok'], entregado: ['Entregado', 'ok'], cerrado: ['Cerrado', 'neutro'] },
   };
@@ -83,9 +83,11 @@ export function crearReglas(db, entorno = {}) {
   const ultimoDelCliente = c => { const l = c.mensajes.filter(m => m.canal === 'cliente'); const m = l[l.length - 1]; return m && m.rol === 'Cliente' ? m : null; };
   const pendienteRespuesta = c => abierto(c) && !!ultimoDelCliente(c);
   const PARA_CERRAR = ['recibido', 'realizado', 'informada', 'entregado'];
+  /* El técnico terminó el trabajo del taller y Coordinación todavía no lo revisó */
+  const cierrePendiente = c => c.tipo === 'taller' && !!c.taller && !!c.taller.cierreTecnico && ['diagnostico', 'presupuesto', 'repuesto', 'reparacion', 'prueba'].includes(c.estado);
   const GRUPOS = [['atender', 'Para atender'], ['curso', 'En curso'], ['espera', 'Esperando fábrica, envío o cliente'], ['resuelto', 'Cerrados']];
   const grupo = c => (!abierto(c) ? 'resuelto'
-    : pendienteRespuesta(c) || ['nuevo', 'rechazado', 'ingresado'].includes(c.estado) || PARA_CERRAR.includes(c.estado) ? 'atender'
+    : pendienteRespuesta(c) || ['nuevo', 'rechazado', 'ingresado'].includes(c.estado) || PARA_CERRAR.includes(c.estado) || cierrePendiente(c) ? 'atender'
       : ['revision', 'preparacion', 'asignada', 'agendado', 'en_sitio', 'diagnostico', 'reparacion', 'prueba'].includes(c.estado) ? 'curso' : 'espera');
   function motivo(c) {
     if (pendienteRespuesta(c)) return { texto: 'Mensaje del cliente sin responder', accion: 'Responder' };
@@ -97,7 +99,8 @@ export function crearReglas(db, entorno = {}) {
     }[c.tipo];
     if (c.estado === 'ingresado') return { texto: 'Equipo en el taller: asignar técnico y diagnosticar', accion: 'Asignar' };
     if (c.estado === 'rechazado') return { texto: 'HanColor rechazó la garantía: definir con el cliente', accion: 'Definir' };
-    if (c.estado === 'informada') return { texto: 'Informe de visita cargado: revisar y cerrar', accion: 'Cerrar' };
+    if (c.estado === 'informada' || (c.tipo === 'remoto' && c.estado === 'realizado')) return { texto: 'Cierre técnico: falta la devolución al cliente', accion: 'Devolver' };
+    if (cierrePendiente(c)) return { texto: `${c.taller.cierreTecnico.quien} terminó el trabajo: revisar y avisar al cliente`, accion: 'Revisar' };
     if (PARA_CERRAR.includes(c.estado)) return { texto: 'Terminado: falta cerrar el caso', accion: 'Cerrar' };
     return { texto: estadoInfo(c).texto, accion: 'Abrir' };
   }
@@ -384,6 +387,7 @@ export function crearReglas(db, entorno = {}) {
       if (t.prometido && !['presupuesto', 'listo'].includes(c.estado)) lineas.push(`Entrega estimada: ${U.fecha(t.prometido)}.`);
       if (c.estado === 'listo') lineas.push(`Ya podés pasar a retirarlo, ${U.HORARIO.texto}.${t.sinReparar ? ' Se retira sin reparar.' : t.trabajo ? ` Trabajo realizado: ${t.trabajo}` : ''}`);
     }
+    if (c.fabrica && c.fabrica.reclamo) lineas.push(`Número de caso de garantía de HanColor: ${c.fabrica.reclamo}.`);
     if (v.envio && v.envio.guia && !v.envio.recibido) lineas.push(`Guía: ${v.envio.guia} (${v.envio.transportista})${v.envio.eta ? `, llega aprox. el ${U.fecha(v.envio.eta)}` : ''}.`);
     const link = c.tipo === 'insumos' ? '' : linkSeguimiento(c.numero);
     if (link) lineas.push(`Seguilo acá: ${link}`);
@@ -751,7 +755,7 @@ export function crearReglas(db, entorno = {}) {
       const e = equipo(c.equipoId);
       if (e && e.operacion !== d.operacion) { log(actor, 'Actualizó el equipo', `Estado operativo: ${e.operacion} → ${d.operacion}`, refC(c)); e.operacion = d.operacion; }
       pasarA(c, 'informada', actor, `El equipo queda ${d.operacion}`);
-      novedad(c, `Informe de visita cargado: ${c.numero}`);
+      novedad(c, `${actor.nombre} cerró la visita ${c.numero}: falta la devolución al cliente`);
     }
     emitir();
     return {};
@@ -1038,8 +1042,11 @@ export function crearReglas(db, entorno = {}) {
   }
   function llegoReposicion(id, actor) {
     const p = db.reposiciones.find(y => y.id === id), x = p && stockDe(p.stockId);
-    if (!p || p.estado !== 'pedido') return error('Esa reposición ya está registrada.');
+    if (!p || !['pedido', 'despachado'].includes(p.estado)) return error('Esa reposición ya está registrada.');
     Object.assign(p, { estado: 'recibido', recibido: ahora() });
+    /* Si se pidió para una reparación, va directo a esa reparación y no al stock */
+    const c = p.casoId ? caso(p.casoId) : null, r = c && lineaRep(c, p.lineaId);
+    if (r && r.estado === 'pedido') { llegoPara(c, r, actor); emitir(); return {}; }
     x.cantidad += p.cantidad;
     log(actor, 'Entró reposición al stock', `${x.pieza} × ${p.cantidad} · ${p.proveedor} · quedan ${x.cantidad}`);
     emitir();
@@ -1121,6 +1128,8 @@ export function crearReglas(db, entorno = {}) {
     const c = caso(casoId), r = lineaRep(c, lineaId);
     if (!r || (r.estado !== 'pedido' && !r.enCamino)) return error('Ese repuesto no está en camino.');
     if (r.casoId) return error(`Esta pieza viene en ${r.casoId}: registrá la llegada en ese caso.`);
+    const p = r.reposicionId && db.reposiciones.find(y => y.id === r.reposicionId);
+    if (p && p.estado !== 'recibido') Object.assign(p, { estado: 'recibido', recibido: ahora() });
     llegoPara(c, r, actor);
     emitir();
     return {};
@@ -1357,6 +1366,161 @@ export function crearReglas(db, entorno = {}) {
     emitir();
     return {};
   }
+  /* ---------- Técnico a cargo: Coordinación lo cambia cuando haga falta y queda en el historial ---------- */
+  const REASIGNABLE = { visita: ['asignada', 'en_sitio'], remoto: ['agendado'], taller: EN_BANCO };
+  function reasignarTecnico(casoId, tecnicoId, actor) {
+    const c = caso(casoId), estados = c && REASIGNABLE[c.tipo];
+    if (!estados) return error('Este caso no tiene un técnico a cargo.');
+    const no = exigir(c, estados);
+    if (no) return error(no);
+    const t = usuario(tecnicoId);
+    if (!t || t.rol !== 'Técnico' || t.activo === false) return error('Elegí el técnico.');
+    if (t.id === c.tecnicoId) return error(`${t.nombre} ya está a cargo.`);
+    log(actor, 'Reasignó el técnico', `${nombreTecnico(c.tecnicoId) || 'Sin técnico'} → ${t.nombre}`, refC(c));
+    c.tecnicoId = t.id;
+    if (c.tipo !== 'taller') pedirAvisoCliente(c);
+    emitir();
+    return {};
+  }
+
+  /* ---------- Registro gráfico: cómo encontró el técnico el equipo y cómo lo dejó. Solo lo ve Ricser ---------- */
+  const ETAPAS = { antes: 'Estado inicial', despues: 'Estado final' };
+  const conTecnico = c => !!c && ['visita', 'remoto', 'taller'].includes(c.tipo);
+  function cargarFotos(casoId, etapa, archivos, actor) {
+    const c = caso(casoId);
+    if (!conTecnico(c) || !abierto(c)) return error('Ese servicio ya no está abierto.');
+    if (!ETAPAS[etapa]) return error('Elegí si son fotos del estado inicial o del final.');
+    const fotos = (archivos || []).filter(a => a.tipo === 'foto' || a.tipo === 'video');
+    if (!fotos.length) return error('Elegí al menos una foto.');
+    fotos.forEach(a => c.adjuntos.push({ id: nuevoId('f'), nombre: a.nombre, tipo: a.tipo, mime: a.mime || '', tamano: a.tamano, ruta: a.ruta || '', quien: actor.nombre, rol: actor.rol, fecha: ahora(), cliente: false, fabrica: false, etapa }));
+    log(actor, `Cargó fotos del ${ETAPAS[etapa].toLowerCase()}`, U.plural(fotos.length, 'archivo', 'archivos'), refC(c));
+    emitir();
+    return {};
+  }
+
+  /* ---------- Cierre técnico: el técnico termina y Coordinación hace la devolución al cliente y archiva ---------- */
+  function cerrarCasoTecnico(casoId, d, actor) {
+    const c = caso(casoId), resumen = String(d.resumen || '').trim();
+    if (!conTecnico(c)) return error('No encontramos el servicio.');
+    if (!resumen) return error('Escribí qué hiciste y cómo quedó el equipo.');
+    if (c.tipo === 'visita') return cargarInforme(casoId, { observaciones: resumen, operacion: d.operacion, archivos: d.archivos, finalizar: true }, actor);
+    if (c.tipo === 'remoto') {
+      const no = exigir(c, ['agendado']);
+      if (no) return error(no);
+      c.observaciones.push(Object.freeze({ fecha: ahora(), quien: actor.nombre, texto: resumen }));
+      log(actor, 'Cerró el soporte remoto', resumen, refC(c));
+      pasarA(c, 'realizado', actor, 'Cierre técnico');
+      novedad(c, `${actor.nombre} cerró el soporte remoto ${c.numero}: falta la devolución al cliente`);
+      emitir();
+      return {};
+    }
+    const no = exigirTaller(c, EN_BANCO);
+    if (no) return error(no);
+    if (c.taller.cierreTecnico) return error('Ya cerraste este trabajo.');
+    c.taller.cierreTecnico = { quien: actor.nombre, tecnicoId: actor.id, fecha: ahora(), resumen };
+    c.observaciones.push(Object.freeze({ fecha: ahora(), quien: actor.nombre, texto: `Cierre técnico: ${resumen}` }));
+    log(actor, 'Cerró el trabajo del taller', resumen, refC(c));
+    novedad(c, `${actor.nombre} terminó el trabajo de ${c.numero}: falta revisarlo y avisar al cliente`);
+    emitir();
+    return {};
+  }
+
+  /* ---------- Reporte de garantía del técnico: nace derivado y llega a la vez a Coordinación y a HanColor ---------- */
+  function reportarGarantia(casoId, d, actor) {
+    const v = caso(casoId);
+    if (!conTecnico(v) || !abierto(v) || !v.equipoId) return error('El reporte sale de un servicio activo con un equipo.');
+    const pieza = String(d.pieza || '').trim(), falla = String(d.falla || '').trim(), motivoTxt = String(d.motivo || '').trim();
+    if (!pieza) return error('Indicá la pieza.');
+    if (!motivoTxt) return error('Escribí el motivo del reclamo.');
+    if (!falla) return error('Describí la falla: es lo que lee HanColor.');
+    const h = revisarPrivacidad(`${pieza}\n${falla}`, v.clienteId);
+    if (h.length) return error(frasePrivacidad(h));
+    const r = crearCaso({ tipo: 'repuesto', clienteId: v.clienteId, equipoId: v.equipoId, contactoId: v.contactoId, pieza, descripcion: `${motivoTxt}\n${falla}`, archivos: d.archivos, canal: 'tecnico', origenId: v.id }, actor);
+    if (r.error) return r;
+    const n = caso(r.caso.id), der = derivar(n.id, { pieza, descripcion: falla, adjuntos: n.adjuntos.map(a => a.id) }, actor);
+    if (der.error) return der;
+    log(actor, 'Reportó una garantía', `${pieza} → ${n.numero}`, refC(v));
+    novedad(n, `${actor.nombre} reportó una garantía por ${pieza} (${n.numero}): ya está en HanColor`);
+    emitir();
+    return { caso: n };
+  }
+
+  /* ---------- Número del caso de garantía que da HanColor: queda en el caso y va en el WhatsApp al cliente ---------- */
+  function cargarReclamo(casoId, numero, actor) {
+    const c = caso(casoId), n = String(numero || '').trim();
+    if (!c || !c.fabrica) return error('Ese caso no está en HanColor.');
+    if (!n) return error('Escribí el número de garantía que dio HanColor.');
+    if (n === c.fabrica.reclamo) return {};
+    log(actor, 'Cargó el número de garantía de HanColor', `${c.fabrica.reclamo ? `${c.fabrica.reclamo} → ` : ''}${n}`, refC(c));
+    c.fabrica.reclamo = n;
+    pedirAvisoCliente(c);
+    emitir();
+    return {};
+  }
+
+  /* ---------- Pedido de repuestos a HanColor (compra, no garantía): la fábrica lo ve en su portal y lo despacha ---------- */
+  const HANCOLOR = 'HanColor';
+  const esHanColor = p => !!p && U.clave(p.proveedor) === U.clave(HANCOLOR);
+  function pedirAHanColor(casoId, lineaId, actor) {
+    const c = caso(casoId), no = exigirTaller(c, EN_OBRA), r = lineaRep(c, lineaId);
+    if (no) return error(no);
+    if (!r || r.estado !== 'falta') return error('Ese repuesto ya está pedido o reservado.');
+    const modelo = equipo(c.equipoId).modelo;
+    let x = buscarStock(r.pieza, modelo);
+    if (!x) { x = { id: nuevoId('s'), pieza: r.pieza, modelos: [modelo], cantidad: 0, minimo: 0, ubicacion: 'Sin ubicar', precio: 0 }; db.stock.push(x); }
+    const p = { id: nuevoId('re'), stockId: x.id, cantidad: r.cantidad, proveedor: HANCOLOR, eta: '', pedido: ahora(), quien: actor.nombre, estado: 'pedido', recibido: '', casoId: c.id, lineaId: r.id, guia: '', transportista: '', despachado: '' };
+    db.reposiciones.push(p);
+    Object.assign(r, { estado: 'pedido', proveedor: HANCOLOR, eta: '', quien: actor.nombre, fecha: ahora(), reposicionId: p.id });
+    log(actor, 'Pidió un repuesto a HanColor', `${r.pieza} × ${r.cantidad}`, refC(c));
+    emitir();
+    return {};
+  }
+  function despacharPedido(id, d, actor) {
+    const p = db.reposiciones.find(y => y.id === id), x = p && stockDe(p.stockId);
+    if (!esHanColor(p)) return error('No encontramos ese pedido.');
+    if (p.estado !== 'pedido') return error('Ese pedido ya está despachado.');
+    const guia = String(d.guia || '').trim();
+    if (!guia) return error('Cargá el número de guía.');
+    if (d.eta && d.eta < ahora().slice(0, 10)) return error('La llegada estimada no puede ser anterior a hoy.');
+    Object.assign(p, { estado: 'despachado', guia, transportista: String(d.transportista || '').trim(), eta: d.eta || p.eta, despachado: ahora() });
+    log(actor, 'HanColor despachó un pedido de repuestos', `${x ? x.pieza : 'Repuesto'} × ${p.cantidad} · guía ${guia}`, p.casoId ? { casoId: p.casoId } : {});
+    emitir();
+    return {};
+  }
+
+  /* ---------- Consultas entre técnicos: solo las lee el equipo técnico. Llevan el modelo y la falla, nunca el cliente ---------- */
+  const consultaTec = id => db.consultasTec.find(q => q.id === id) || null;
+  const respuestasDe = id => db.respuestasTec.filter(r => r.consultaId === id).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const corto = t => (t.length > 120 ? t.slice(0, 117) + '…' : t);
+  function abrirConsultaTec(d, actor) {
+    const texto = String(d.texto || '').trim(), c = d.casoId ? caso(d.casoId) : null;
+    if (d.casoId && !c) return error('No encontramos ese servicio.');
+    if (!texto) return error('Escribí la consulta.');
+    const e = c && c.equipoId ? equipo(c.equipoId) : null;
+    db.consultasTec.push({ id: nuevoId('q'), casoId: c ? c.id : '', modelo: e ? e.modelo : String(d.modelo || '').trim(), pieza: c ? c.pieza || '' : '', texto, resuelta: false, quien: actor.nombre, quienId: actor.id, fecha: ahora() });
+    log(actor, 'Abrió una consulta entre técnicos', corto(texto), c ? refC(c) : {});
+    emitir();
+    return {};
+  }
+  function responderConsultaTec(id, texto, actor) {
+    const q = consultaTec(id), t = String(texto || '').trim();
+    if (!q) return error('No encontramos la consulta.');
+    if (!t) return error('Escribí la respuesta.');
+    db.respuestasTec.push({ id: nuevoId('qa'), consultaId: q.id, texto: t, quien: actor.nombre, quienId: actor.id, fecha: ahora() });
+    log(actor, 'Respondió una consulta entre técnicos', corto(t), q.casoId ? { casoId: q.casoId } : {});
+    emitir();
+    return {};
+  }
+  function resolverConsultaTec(id, actor) {
+    const q = consultaTec(id);
+    if (!q) return error('No encontramos la consulta.');
+    if (q.quienId !== actor.id) return error('Solo quien hizo la consulta la marca como resuelta.');
+    if (q.resuelta) return {};
+    q.resuelta = true;
+    log(actor, 'Marcó resuelta una consulta entre técnicos', corto(q.texto), q.casoId ? { casoId: q.casoId } : {});
+    emitir();
+    return {};
+  }
   function ubicarTaller(casoId, ubicacion, actor) {
     const c = caso(casoId), u = String(ubicacion || '').trim();
     if (!c || c.tipo !== 'taller' || !abierto(c)) return error('Ese equipo no está en el taller.');
@@ -1555,7 +1719,7 @@ export function crearReglas(db, entorno = {}) {
     textoWhatsApp, registrarWhatsApp, textoGrupoFabrica, avisoGrupo, avisosGrupo, listoParaEnviar, enviarProgramado, recordarPorMail, recordatorios, posponer,
     crearCaso, mensaje, adjuntar, compartir, derivar, responderFabrica, despachar, registrarLlegada, asignarVisita, agendarRemoto, avanzar, cambiarPrioridad, llegarASitio, cargarInforme, pedirPieza, cerrar, guardarCostos, registrarCobro,
     hacerPrincipal, facturarCaso, facturarEquipo, agregarRazon, clasificar, asignarCoordinador, actualizarEquipo, agregarCodigo, agregarContacto, crearCliente, agregarEquipo, importar,
-    ACCESORIOS, UBICACIONES, RESULTADOS, enTaller, tallerDe, vencidoTaller, diasEnTaller, iniciarTaller, repararTaller, retomarTaller, probarTaller, terminarTaller, cambiarPromesa, ubicarTaller, asignarTaller, notaTaller, EN_BANCO, entregarTaller,
+    ACCESORIOS, UBICACIONES, RESULTADOS, enTaller, tallerDe, vencidoTaller, diasEnTaller, iniciarTaller, repararTaller, retomarTaller, probarTaller, terminarTaller, cambiarPromesa, ubicarTaller, asignarTaller, notaTaller, EN_BANCO, REASIGNABLE, reasignarTecnico, ETAPAS, cargarFotos, cerrarCasoTecnico, reportarGarantia, cargarReclamo, HANCOLOR, esHanColor, pedirAHanColor, despacharPedido, consultaTec, respuestasDe, abrirConsultaTec, responderConsultaTec, resolverConsultaTec, cierrePendiente, entregarTaller,
     ESTADO_REP, stockDe, reservas, disponible, buscarStock, hayPara, stockBajo, agregarStock, ajustarStock, reponerStock, llegoReposicion, sumarRepuesto, reservarRepuesto, reservarTodo, pedirRepuestoTaller, recibirRepuestoTaller, liberarRepuesto,
     TIPOS_LINEA, VALOR_HORA, subtotal, totalPresupuesto, textoLinea, nombrePresupuesto, conCargoPendiente, empezarPresupuesto, editarPresupuesto, lineaPresupuesto, guardarBorrador, presupuestar, aprobadoAntes, responderPresupuesto, reparadores, repuestosDe, repuestosAbiertos, anotarReparacion,
     revisionDatos, unificarPieza, anonimizar, paraClaude,
