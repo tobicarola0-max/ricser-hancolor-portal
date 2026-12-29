@@ -44,9 +44,16 @@ function marco() {
   campana.innerHTML = UI.icono('campana') + (n ? `<em class="mono">${n}</em>` : '');
 }
 
-App.acciones.salir = async () => {
+App.acciones.salirIgual = async () => {
   await fetch('/api/salir', { method: 'POST' }).catch(() => null);
+  App.saliendo = true; // ya decidió irse: el navegador no tiene que preguntar de nuevo
   location.assign('/'); // recarga completa: no queda nada de esta persona en la memoria
+};
+/* Si hay algo sin guardar se pregunta antes de cerrar la sesión: arrepentirse tiene que dejar todo como estaba */
+App.acciones.salir = () => {
+  if (!App.pendiente()) return App.acciones.salirIgual();
+  UI.modal({ titulo: '¿Salís sin guardar?', cuerpo: () => `<div class="apilado"><p>Hay cambios o fotos que todavía no se guardaron. Si salís ahora, se pierden.</p>
+    <div class="dos-botones"><button type="button" class="btn btn-p" data-accion="cerrarModal" autofocus>Volver</button><button type="button" class="btn" data-accion="salirIgual">Salir igual</button></div></div>` });
 };
 
 let encendido = false;

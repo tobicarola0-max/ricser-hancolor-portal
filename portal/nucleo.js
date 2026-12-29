@@ -22,6 +22,7 @@ import { Recorrido } from './recorrido.js';
     const m = typeof fotoOEquipo === 'string' ? Catalogo.porId[fotoOEquipo] : Catalogo.de(fotoOEquipo);
     return m ? `<span class="${clase}"><img src="${m.thumb}" alt="" loading="lazy"></span>` : `<span class="${clase} sin-foto">${icono('equipo')}</span>`;
   };
+  App.rotuloTecnico = t => [t.nombre, t.zona].filter(Boolean).join(' · ');
   App.estrella = clienteId => (S.esPrioridad(clienteId) ? `<span class="estrella" title="Cliente prioridad">${icono('estrella')}<span>Prioridad</span></span>` : '');
 
   /* ---------- Hora en China: para saber cuándo avisarle al grupo de HanColor ---------- */
@@ -114,6 +115,8 @@ import { Recorrido } from './recorrido.js';
     });
   }
   const claveDe = (tipo, el) => tipo + JSON.stringify(Object.assign({}, el.dataset));
+  /* Lo que se perdería al irse: un presupuesto a medio escribir, fotos elegidas sin subir o una acción en camino */
+  App.pendiente = () => S.hayBorradores() || enCurso.size > 0 || Object.values(App.archivos).some(l => l.length > 0);
 
   function escuchar() {
     S.suscribir(App.pintar);
@@ -125,7 +128,11 @@ import { Recorrido } from './recorrido.js';
     setInterval(() => { if (Date.now() - ultima > 40000) alDia(); }, 5000);
     document.addEventListener('visibilitychange', alDia);
     window.addEventListener('focus', alDia);
-    window.addEventListener('beforeunload', e => { if (S.hayBorradores() || enCurso.size) e.preventDefault(); });
+    /* Tocar un teléfono o un mail no cierra la página, pero Chrome pregunta igual que si se cerrara */
+    let llamada = 0;
+    window.addEventListener('beforeunload', e => { if (!App.saliendo && Date.now() - llamada > 1000 && App.pendiente()) e.preventDefault(); });
+    /* Un alta que se cierra sin crear queda descartada, con las fotos que se habían elegido */
+    document.addEventListener('close', e => { if (e.target.id === 'modal') UI.limpiar('alta'); }, true);
     document.addEventListener('click', e => {
       const accion = e.target.closest('[data-accion]');
       if (accion) {
@@ -137,6 +144,7 @@ import { Recorrido } from './recorrido.js';
       if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = e.target.closest('a[href]');
       if (a) {
+        if (/^(tel|mailto):$/.test(a.protocol)) llamada = Date.now();
         /* Dentro del mismo espacio se cambia de pantalla sin recargar */
         if (a.target || a.hasAttribute('download') || a.origin !== location.origin || a.pathname.split('/')[1] !== location.pathname.split('/')[1]) return;
         e.preventDefault();

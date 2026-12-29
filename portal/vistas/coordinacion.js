@@ -192,7 +192,7 @@ import { Recorrido } from '../recorrido.js';
     const sinEquipo = !c.equipoId && c.tipo === 'visita', equipos = S.equiposDe(c.clienteId);
     const tecnicos = S.tecnicos().sort((a, b) => Number(b.coordinadorId === c.coordinadorId) - Number(a.coordinadorId === c.coordinadorId));
     return `${sinEquipo ? `<label class="campo"><span>Equipo (el cliente no lo indicó)</span><select name="equipoId"><option value="">Elegí el equipo</option>${UI.select(equipos.map(e => [e.id, `${e.modelo} · ${e.direccion}, ${e.localidad}`]), '')}</select></label>` : ''}
-    <label class="campo"><span>${conTecnicoObligatorio ? 'Técnico' : 'Técnico (opcional)'}</span><select name="tecnico">${UI.select([['', conTecnicoObligatorio ? 'Elegí un técnico' : 'Sin técnico asignado'], ...tecnicos.map(t => [t.id, `${t.nombre} · ${t.zona}`])], c.tecnicoId)}</select></label>
+    <label class="campo"><span>${conTecnicoObligatorio ? 'Técnico' : 'Técnico (opcional)'}</span><select name="tecnico">${UI.select([['', conTecnicoObligatorio ? 'Elegí un técnico' : 'Sin técnico asignado'], ...tecnicos.map(t => [t.id, App.rotuloTecnico(t)])], c.tecnicoId)}</select></label>
     <label class="campo"><span>Fecha y hora</span><input type="datetime-local" name="turno" value="${esc(c.turno.slice(0, 16))}"></label>`;
   };
   const formEnvio = (c, boton) => `<form data-form="despachoCoord" data-caso="${c.id}" class="apilado">

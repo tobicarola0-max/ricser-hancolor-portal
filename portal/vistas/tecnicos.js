@@ -37,6 +37,9 @@ import { App, UI } from '../ui.js';
       ${icono('ir')}</a></li>`;
   };
 
+  /* Los archivos del pedido. Las fotos que saca el técnico van aparte, en el registro gráfico */
+  const loQueMandaron = c => { const l = c.adjuntos.filter(a => !a.etapa); return l.length ? UI.adjuntos(l) : ''; };
+
   function lista() {
     const t = S.usuario(App.estado.tecnico), todos = misCasos();
     const visitas = todos.filter(c => c.tipo === 'visita');
@@ -66,13 +69,13 @@ import { App, UI } from '../ui.js';
         <a class="acceso" href="${mapa}" target="_blank" rel="noopener">${icono('mapa')}<span><b>${esc(e.direccion)}</b><small>${esc(e.localidad)} · abrir mapa</small></span></a>
         <a class="acceso" href="tel:${U.digitos(p.telefono)}">${icono('telefono')}<span><b>${esc(p.nombre)}</b><small>${esc(p.puesto)} · ${esc(p.telefono)}</small></span></a>
       </div>
-      <section class="bloque"><div class="bloque-h"><h2>Qué pasa</h2></div><p class="descripcion">${esc(c.descripcion) || esc(c.subtipo)}</p>${c.adjuntos.length ? UI.adjuntos(c.adjuntos) : ''}</section>
+      <section class="bloque"><div class="bloque-h"><h2>Qué pasa</h2></div><p class="descripcion">${esc(c.descripcion) || esc(c.subtipo)}</p>${loQueMandaron(c)}</section>
       ${bloque('Datos previos de instalación', kv([['Estado del lugar', esc(e.pre.estadoLugar)], ['Requisitos eléctricos', esc(e.pre.electrico)], ['Espacio', esc(e.pre.espacio)], ['Observaciones', esc(e.pre.observaciones)]]), true)}
       ${fichaEquipo(c, e)}
       ${c.mensajes.some(m => m.canal === 'interno') ? bloque('Notas internas de Ricser', UI.hilo(c.mensajes.filter(m => m.canal === 'interno')), true) : ''}
       ${c.observaciones.length ? `<section class="bloque"><div class="bloque-h"><h2>Lo que ya cargaste</h2></div><ul class="lista">${c.observaciones.map(o => `<li><div><b>${esc(o.quien)} · ${fechaHora(o.fecha)}</b><small>${esc(o.texto)}</small></div></li>`).join('')}</ul></section>` : ''}
       ${pedidas.length ? `<section class="bloque"><div class="bloque-h"><h2>Reportes de garantía de este servicio</h2></div><ul class="lista">${pedidas.map(x => `<li><div><b>${esc(x.pieza)}</b><small class="mono">${x.numero}</small></div>${estado(x)}</li>`).join('')}</ul></section>` : ''}
-      ${c.tipo === 'visita' && S.abierto(c) ? registro(c, enCurso) : ''}
+      ${(c.tipo === 'visita' && S.abierto(c)) || c.adjuntos.some(a => a.etapa) ? registro(c, enCurso) : ''}
       ${enCurso ? formCampo(c, e) : ''}
       ${c.tipo === 'remoto' && c.estado === 'agendado' ? cierreSimple(c, 'Cerrar el soporte', 'Qué hiciste en la conexión y cómo quedó') : ''}
       ${S.abierto(c) && ['asignada', 'en_sitio', 'informada', 'agendado'].includes(c.estado) ? garantia(c) : ''}
@@ -96,7 +99,7 @@ import { App, UI } from '../ui.js';
     return `<div class="angosto"><a class="volver" href="${BASE}">${icono('volver')}Mis visitas</a>
       ${App.miniatura(e, 'vitrina-foto')}
       <header class="campo-h"><p class="chips">${prioridad(c.prioridad)}${estado(c)}</p><h1>${esc(e.modelo)}</h1><p>${esc(cl.nombre)} · <span class="mono">${c.numero}</span></p><p class="cuando">${icono('reloj')}${t.prometido ? `Entrega prometida: ${dia(t.prometido)}` : 'Sin fecha de entrega'}</p></header>
-      <section class="bloque"><div class="bloque-h"><h2>Qué pasa</h2></div><p class="descripcion">${esc(c.descripcion)}</p>${c.adjuntos.length ? UI.adjuntos(c.adjuntos) : ''}</section>
+      <section class="bloque"><div class="bloque-h"><h2>Qué pasa</h2></div><p class="descripcion">${esc(c.descripcion)}</p>${loQueMandaron(c)}</section>
       ${bloque('En el taller', kv([['Dónde está', esc(t.ubicacion)], ['Ingresó', fechaHora(t.ingreso)], ['Qué dejó', t.accesorios.concat(t.otros || []).map(esc).join(', ') || 'Solo el equipo'], ['Estado al ingresar', esc(t.estadoFisico) || 'Sin observaciones'], ['Cobertura', c.cobertura === 'garantia' ? 'En garantía' : t.sinCargo ? 'Sin cargo' : 'A cargo del cliente']]), true)}
       ${t.diagnostico ? `<section class="bloque"><div class="bloque-h"><h2>Diagnóstico</h2></div><p class="descripcion">${esc(t.diagnostico)}</p></section>` : ''}
       ${repuestos.length ? bloque(`Repuestos (${repuestos.length})`, `<ul class="lista">${repuestos.map(r => `<li><div><b>${esc(r.pieza)} × ${r.cantidad}</b></div>${chip(...S.ESTADO_REP[r.estado])}</li>`).join('')}</ul>`, true) : ''}
@@ -159,7 +162,7 @@ import { App, UI } from '../ui.js';
   const registro = (c, puede) => `<section class="bloque" id="registro"><div class="bloque-h"><h2>Registro gráfico</h2></div><div class="apilado">
     ${Object.entries(S.ETAPAS).map(([etapa, titulo]) => {
       const fotos = c.adjuntos.filter(a => a.etapa === etapa), k = `${etapa}_${c.id}`;
-      return `<div class="etapa"><h3>${titulo}</h3>${fotos.length ? UI.adjuntos(fotos) : `<p class="nada">${etapa === 'antes' ? 'Sacale fotos al equipo como lo encontraste.' : 'Sacale fotos al terminar.'}</p>`}
+      return `<div class="etapa"><h3>${titulo}</h3>${fotos.length ? UI.adjuntos(fotos) : `<p class="nada">${!puede ? 'Sin fotos.' : etapa === 'antes' ? 'Sacale fotos al equipo como lo encontraste.' : 'Sacale fotos al terminar.'}</p>`}
         ${puede ? `<form data-form="fotos" data-caso="${c.id}" data-etapa="${etapa}" class="apilado">${UI.selector(k, { soloMedia: true })}<p class="error" data-error role="alert"></p><button class="btn btn-sm">Guardar las fotos</button></form>` : ''}</div>`;
     }).join('')}</div></section>`;
   App.formularios.fotos = f => { const k = `${f.dataset.etapa}_${f.dataset.caso}`; return UI.resolver(f, S.cargarFotos(f.dataset.caso, f.dataset.etapa, App.archivos[k], yo()), { limpiar: k, toast: 'Fotos guardadas: Coordinación ya las ve' }); };

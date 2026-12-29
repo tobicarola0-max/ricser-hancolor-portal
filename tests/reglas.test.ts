@@ -52,6 +52,26 @@ describe('Permisos por rol en el servidor', () => {
   });
 });
 
+describe('Turnos de visitas y conexiones', () => {
+  const armar = (tipo: 'visita' | 'remoto') => {
+    const reloj = { hora: '2026-12-29T15:00:00' }, actor = { id: 'm', nombre: 'Matías', rol: 'Coordinación' };
+    const db = { ...dbVacia(), usuarios: [{ id: 'm', nombre: 'Matías', rol: 'Coordinación' }, { id: 't1', nombre: 'Ian', rol: 'Técnico' }, { id: 't2', nombre: 'Hugo', rol: 'Técnico' }], clientes: [{ id: 'c', nombre: 'Cliente', coordinadorId: 'm' }], contactos: [{ id: 'p', clienteId: 'c', nombre: 'Ana', telefono: '2364555010' }],
+      equipos: [{ id: 'e', clienteId: 'c', modelo: 'M', serie: '1', operacion: 'operativo', direccion: 'D', localidad: 'L', codigos: [] }] };
+    const S = crearReglas(db as never, { ahora: () => reloj.hora }) as unknown as Record<string, (...a: unknown[]) => { error?: string; caso: { id: string; estado: string; turno: string; tecnicoId: string } }>;
+    const { caso } = S.crearCaso({ tipo, canal: 'telefono', clienteId: 'c', contactoId: 'p', equipoId: 'e', estadoEquipo: 'preventivo', subtipo: (S as unknown as { SUBTIPOS: string[] }).SUBTIPOS[1] }, actor);
+    return { reloj, caso, poner: (turno: string, tec = 't1') => (tipo === 'visita' ? S.asignarVisita(caso.id, tec, turno, actor) : S.agendarRemoto(caso.id, turno, tec, actor)).error };
+  };
+  for (const tipo of ['visita', 'remoto'] as const) test(tipo, () => {
+    const { reloj, caso, poner } = armar(tipo);
+    assert.match(poner('2026-12-28T10:00')!, /anterior a hoy/); assert.equal(caso.estado, 'nuevo'); assert.equal(caso.turno, '');
+    assert.equal(poner('2026-12-29T09:00'), undefined, 'hoy más temprano se puede: a veces se anota con el técnico en camino'); assert.equal(caso.turno, '2026-12-29T09:00:00');
+    reloj.hora = '2026-12-31T09:00:00';
+    assert.equal(poner('2026-12-29T09:00', 't2'), undefined, 'en una visita atrasada se puede cambiar solo el técnico'); assert.equal(caso.tecnicoId, 't2');
+    assert.match(poner('2026-12-30T09:00')!, /anterior a hoy/); assert.equal(caso.turno, '2026-12-29T09:00:00');
+    assert.equal(poner('2027-01-02T09:00'), undefined);
+  });
+});
+
 describe('Mail a HanColor', () => {
   const w = { id: 'mail-1', recipient: 'uno@hancolor.example, dos@hancolor.example', subject: 'Nuevo caso · CASO-2026-0007', body: 'Ricser derivó un reclamo.\n\n<b>hola</b>', case_number: 'CASO-2026-0007' };
   const con = async (clave: string, responder: (u: string, o: RequestInit) => Response | Promise<Response>) => {

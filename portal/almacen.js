@@ -92,6 +92,12 @@ const ACCIONES = ['crearCaso', 'mensaje', 'adjuntar', 'compartir', 'derivar', 'r
   'abrirConsultaTec', 'responderConsultaTec', 'resolverConsultaTec', 'pedirAHanColor', 'despacharPedido'];
 const remotas = Object.fromEntries(ACCIONES.map(n => [n, accion(n)]));
 
+/* Lo que falta completar se avisa antes de subir las fotos: con mala señal no hay que esperar la subida para enterarse. El servidor lo vuelve a revisar */
+const revisadas = {
+  crearCaso: async (d, ...resto) => { const falta = reglas.validarCaso(d); return falta ? { error: falta } : remotas.crearCaso(d, ...resto); },
+  reportarGarantia: async (id, d, ...resto) => { const falta = reglas.validarGarantia(id, d); return falta ? { error: falta } : remotas.reportarGarantia(id, d, ...resto); },
+};
+
 /* ---------- Presupuesto: se escribe acá y se guarda solo cada tanto ---------- */
 const relojes = new Map();
 function guardarPronto(id) {
@@ -150,5 +156,5 @@ async function cuentas(hacer, id, datos) {
   return j.resultado;
 }
 
-export const Store = Object.assign({}, reglas, remotas, locales, { recibir, sincronizar, traerHistorial, informe, cuentas, pedir, alAvisar: f => avisos.push(f), hayBorradores: () => sinGuardar.size > 0 });
+export const Store = Object.assign({}, reglas, remotas, revisadas, locales, { recibir, sincronizar, traerHistorial, informe, cuentas, pedir, alAvisar: f => avisos.push(f), hayBorradores: () => sinGuardar.size > 0 });
 export { U };

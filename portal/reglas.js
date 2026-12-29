@@ -675,6 +675,12 @@ export function crearReglas(db, entorno = {}) {
     return {};
   }
 
+  /* Se mira el día y no la hora: a veces se anota con el técnico ya en camino. Cambiar solo el técnico de una visita atrasada se puede */
+  const turnoPasado = (turno, actual) => {
+    const t = String(turno || '').slice(0, 16);
+    return t && t.slice(0, 10) < ahora().slice(0, 10) && t !== String(actual || '').slice(0, 16) ? 'La fecha no puede ser anterior a hoy.' : '';
+  };
+
   /* Si el cliente no eligió el equipo (visita desde el portal), Coordinación lo define al asignar */
   function asignarVisita(casoId, tecnicoId, turno, actor, equipoId) {
     const c = caso(casoId), no = exigir(c, ['nuevo', 'asignada']);
@@ -688,6 +694,8 @@ export function crearReglas(db, entorno = {}) {
     }
     if (!tecnicoId) return error('Elegí el técnico.');
     if (!turno) return error('Cargá la fecha y la hora de la visita.');
+    const pasado = turnoPasado(turno, c.turno);
+    if (pasado) return error(pasado);
     const reasignada = c.estado === 'asignada';
     c.tecnicoId = tecnicoId; c.turno = turno.length === 16 ? turno + ':00' : turno;
     const detalle = `${nombreTecnico(tecnicoId)} · ${U.fechaHora(c.turno)}`;
@@ -700,6 +708,8 @@ export function crearReglas(db, entorno = {}) {
     const c = caso(casoId), no = exigir(c, ['nuevo', 'agendado']);
     if (no) return error(no);
     if (!turno) return error('Cargá la fecha y la hora de la conexión.');
+    const pasado = turnoPasado(turno, c.turno);
+    if (pasado) return error(pasado);
     const reprogramado = c.estado === 'agendado';
     c.turno = turno.length === 16 ? turno + ':00' : turno; c.tecnicoId = tecnicoId || '';
     const detalle = `${U.fechaHora(c.turno)}${tecnicoId ? ' · ' + nombreTecnico(tecnicoId) : ''}`;
@@ -1426,15 +1436,19 @@ export function crearReglas(db, entorno = {}) {
   }
 
   /* ---------- Reporte de garantía del técnico: nace derivado y llega a la vez a Coordinación y a HanColor ---------- */
-  function reportarGarantia(casoId, d, actor) {
+  function validarGarantia(casoId, d) {
     const v = caso(casoId);
-    if (!conTecnico(v) || !abierto(v) || !v.equipoId) return error('El reporte sale de un servicio activo con un equipo.');
-    const pieza = String(d.pieza || '').trim(), falla = String(d.falla || '').trim(), motivoTxt = String(d.motivo || '').trim();
-    if (!pieza) return error('Indicá la pieza.');
-    if (!motivoTxt) return error('Escribí el motivo del reclamo.');
-    if (!falla) return error('Describí la falla: es lo que lee HanColor.');
-    const h = revisarPrivacidad(`${pieza}\n${falla}`, v.clienteId);
-    if (h.length) return error(frasePrivacidad(h));
+    if (!conTecnico(v) || !abierto(v) || !v.equipoId) return 'El reporte sale de un servicio activo con un equipo.';
+    if (!String(d.pieza || '').trim()) return 'Indicá la pieza.';
+    if (!String(d.motivo || '').trim()) return 'Escribí el motivo del reclamo.';
+    if (!String(d.falla || '').trim()) return 'Describí la falla: es lo que lee HanColor.';
+    const h = revisarPrivacidad(`${d.pieza}\n${d.falla}`, v.clienteId);
+    return h.length ? frasePrivacidad(h) : '';
+  }
+  function reportarGarantia(casoId, d, actor) {
+    const falta = validarGarantia(casoId, d);
+    if (falta) return error(falta);
+    const v = caso(casoId), pieza = String(d.pieza).trim(), falla = String(d.falla).trim(), motivoTxt = String(d.motivo).trim();
     const r = crearCaso({ tipo: 'repuesto', clienteId: v.clienteId, equipoId: v.equipoId, contactoId: v.contactoId, pieza, descripcion: `${motivoTxt}\n${falla}`, archivos: d.archivos, canal: 'tecnico', origenId: v.id }, actor);
     if (r.error) return r;
     const n = caso(r.caso.id), der = derivar(n.id, { pieza, descripcion: falla, adjuntos: n.adjuntos.map(a => a.id) }, actor);
@@ -1717,7 +1731,7 @@ export function crearReglas(db, entorno = {}) {
     estadoInfo, abierto, completado, flujo, GRUPOS, grupo, motivo, pendienteRespuesta, esperaDesde, porUrgencia, porImportancia, importancia, titulo, garantiaVigente, historialPiezas,
     revisarPrivacidad, vistaFabrica, listaFabrica, verificarVistaFabrica, vistaCliente, recorridoCliente, recorridoInterno, recorridoFabrica, rastreoPublico, razonPrincipal, razonDeCaso,
     textoWhatsApp, registrarWhatsApp, textoGrupoFabrica, avisoGrupo, avisosGrupo, listoParaEnviar, enviarProgramado, recordarPorMail, recordatorios, posponer,
-    crearCaso, mensaje, adjuntar, compartir, derivar, responderFabrica, despachar, registrarLlegada, asignarVisita, agendarRemoto, avanzar, cambiarPrioridad, llegarASitio, cargarInforme, pedirPieza, cerrar, guardarCostos, registrarCobro,
+    validarCaso, validarGarantia, turnoPasado, crearCaso, mensaje, adjuntar, compartir, derivar, responderFabrica, despachar, registrarLlegada, asignarVisita, agendarRemoto, avanzar, cambiarPrioridad, llegarASitio, cargarInforme, pedirPieza, cerrar, guardarCostos, registrarCobro,
     hacerPrincipal, facturarCaso, facturarEquipo, agregarRazon, clasificar, asignarCoordinador, actualizarEquipo, agregarCodigo, agregarContacto, crearCliente, agregarEquipo, importar,
     ACCESORIOS, UBICACIONES, RESULTADOS, enTaller, tallerDe, vencidoTaller, diasEnTaller, iniciarTaller, repararTaller, retomarTaller, probarTaller, terminarTaller, cambiarPromesa, ubicarTaller, asignarTaller, notaTaller, EN_BANCO, REASIGNABLE, reasignarTecnico, ETAPAS, cargarFotos, cerrarCasoTecnico, reportarGarantia, cargarReclamo, HANCOLOR, esHanColor, pedirAHanColor, despacharPedido, consultaTec, respuestasDe, abrirConsultaTec, responderConsultaTec, resolverConsultaTec, cierrePendiente, entregarTaller,
     ESTADO_REP, stockDe, reservas, disponible, buscarStock, hayPara, stockBajo, agregarStock, ajustarStock, reponerStock, llegoReposicion, sumarRepuesto, reservarRepuesto, reservarTodo, pedirRepuestoTaller, recibirRepuestoTaller, liberarRepuesto,

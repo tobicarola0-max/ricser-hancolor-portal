@@ -76,7 +76,7 @@ import { App, UI } from '../ui.js';
   function cuerpoAlta() {
     const cl = S.cliente(b.clienteId), equipos = S.equiposDe(cl.id), contactos = S.contactosDe(cl.id), t = b.tipo;
     const sinEquipo = !equipos.length && t !== 'insumos';
-    const tecnicos = [['', 'Asignar después'], ...S.tecnicos().sort((x, y) => Number(y.coordinadorId === cl.coordinadorId) - Number(x.coordinadorId === cl.coordinadorId)).map(x => [x.id, `${x.nombre} · ${x.zona}`])];
+    const tecnicos = [['', 'Asignar después'], ...S.tecnicos().sort((x, y) => Number(y.coordinadorId === cl.coordinadorId) - Number(x.coordinadorId === cl.coordinadorId)).map(x => [x.id, App.rotuloTecnico(x)])];
     const razones = S.razonesDe(cl.id);
     const factura = razones.length > 1 ? sel('razonId', 'Facturar a', [['', ['visita', 'insumos', 'taller'].includes(t) ? 'La del equipo o la principal' : 'La del equipo'], ...razones.map(r => [r.id, `${r.nombre}${r.principal ? ' (principal)' : ''}`])], '') : '';
     const equipoSel = sel('equipoId', t === 'insumos' ? 'Equipo (opcional)' : 'Equipo', [['', t === 'insumos' ? 'Sin equipo puntual' : 'Elegí el equipo'], ...equipos.map(e => [e.id, `${e.modelo} · ${e.serie} · ${e.direccion}, ${e.localidad}${S.tallerDe(e.id) ? ' · en el taller' : ''}`])], b.equipoId || (equipos.length === 1 ? equipos[0].id : ''));
@@ -129,6 +129,7 @@ import { App, UI } from '../ui.js';
     /* Si se pide turno al crear, se valida antes para no dejar un caso a medias */
     if (d.tipo === 'visita' && (!!d.tecnico !== !!d.turno)) return UI.fallo(f, 'Para asignar la visita completá técnico y fecha, o dejá los dos vacíos.');
     if (d.tipo === 'remoto' && d.tecnico && !d.turno) return UI.fallo(f, 'Para dejar un técnico asignado cargá también el horario.');
+    if (S.turnoPasado(d.turno)) return UI.fallo(f, S.turnoPasado(d.turno));
     if (nuevoEquipo) {
       if (!d.eqModelo.trim() || !d.eqSerie.trim() || !d.eqDireccion.trim() || !d.eqLocalidad.trim()) return UI.fallo(f, 'Completá modelo, serie, dirección y localidad del equipo.');
       if (S.db.equipos.some(e => U.clave(e.serie) === U.clave(d.eqSerie))) return UI.fallo(f, 'Ya hay un equipo con ese número de serie.');
